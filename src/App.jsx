@@ -121,7 +121,9 @@ function AppShell() {
       {!authPage && <Footer />}
       <VisitorPreviewBar />
       {/* A new account finishing its profile: a popup over the dashboard. */}
-      {needsProfile && <Onboarding />}
+      {/* Not over the password page: an invited student (profile still pending)
+          is signed in there by the link, and must choose a password first. */}
+      {needsProfile && route !== "reset-password" && <Onboarding />}
       <Toast />
       <TourOverlay />
       {/* Vercel Web Analytics — auto-tracks route changes via the History API;

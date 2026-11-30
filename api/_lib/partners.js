@@ -176,6 +176,30 @@ export function declinedEmail({ app, message }) {
   return { subject: T.declinedSubject, html };
 }
 
+// The link that activates an invited account: our own password page, which
+// redeems the single-use token in JavaScript (so a mail scanner fetching the
+// link cannot spend it — see src/pages/ResetPassword.jsx). `type` is "invite"
+// for a first invitation, "recovery" for a resend to an account that exists.
+export const activationUrl = (tokenHash, type = "invite") =>
+  `${SITE}/nouveau-mot-de-passe?token_hash=${encodeURIComponent(tokenHash)}&type=${type === "recovery" ? "recovery" : "invite"}`;
+
+// To a student a partner invited (POST action "invite"). French: the students
+// are preparing a French exam, and the partner's own language is not theirs.
+export function inviteEmail({ partner, email, link }) {
+  const who = partner.name || "Votre enseignant";
+  const code = partner.code
+    ? para(`Grâce à ${who}, le code **${partner.code}**${partner.discount_pct ? ` vous donne **${Number(partner.discount_pct)} % de réduction** sur les forfaits Premium` : " est enregistré pour vous"} : il s'appliquera tout seul au moment du paiement.`)
+    : "";
+  const html = signedLetter(SITE, `
+    <p style="margin:0 0 14px 0;">Bonjour,</p>
+    ${para(`**${who}** vous a créé un compte sur **TCF Passerelle**, la plateforme de préparation au TCF Canada : quiz au format officiel, TCF blancs notés, correction de l'écrit et de l'oral par IA.\n\nPour l'activer, choisissez simplement votre mot de passe :`)}
+    <p style="margin:6px 0 22px 0;text-align:center;">${button(link, "Activer mon compte")}</p>
+    ${code}
+    ${para(`Ce lien n'est valable que peu de temps. S'il a expiré, ouvrez ${SITE.replace(/^https?:\/\//, "")}/connexion, cliquez sur « Mot de passe oublié » et saisissez cette adresse : **${email}**.`)}
+    <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">Vous ne connaissez pas ${escapeHtml(who)} ? Ignorez simplement ce message : sans mot de passe choisi, le compte reste inactif.</p>`);
+  return { subject: `${who} vous invite sur TCF Passerelle`, html };
+}
+
 // The prefilled messages the admin edits before sending.
 export const DEFAULT_MESSAGES = {
   fr: {

@@ -89,3 +89,20 @@ test("the welcome email carries the partner's referral link", async () => {
   assert.match(html, /\?ref=SAMIRA10/);
   assert.match(html, /la réduction s&#39;applique toute seule/); // apostrophe HTML-escaped
 });
+
+test("an invitation links to our own password page, never to Supabase's verify URL", async () => {
+  const { activationUrl, inviteEmail } = await import("../api/_lib/partners.js");
+  assert.equal(activationUrl("abc123"), "https://www.tcfpasserelle.com/nouveau-mot-de-passe?token_hash=abc123&type=invite");
+  assert.equal(activationUrl("abc123", "recovery"), "https://www.tcfpasserelle.com/nouveau-mot-de-passe?token_hash=abc123&type=recovery");
+  const link = activationUrl("abc123");
+  const { subject, html } = inviteEmail({ partner: { name: "École Horizon", code: "HORIZON", discount_pct: 15 }, email: "eleve@x.dz", link });
+  assert.equal(subject, "École Horizon vous invite sur TCF Passerelle");
+  assert.ok(html.includes(link.replace(/&/g, "&")) || html.includes(link));
+  assert.match(html, /Activer mon compte/);
+  assert.match(html, /HORIZON/);
+  assert.match(html, /15 % de réduction|15&nbsp;% de réduction/);
+  assert.match(html, /eleve@x\.dz/);
+  assert.match(html, /Mot de passe oublié/);
+  const plain = inviteEmail({ partner: { name: "Prof Ali" }, email: "e@x.dz", link });
+  assert.doesNotMatch(plain.html, /réduction/, "no code, no discount sentence");
+});

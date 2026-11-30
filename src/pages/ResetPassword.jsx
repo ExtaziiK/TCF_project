@@ -25,6 +25,10 @@ export function ResetPassword() {
   const [confirm, setConfirm] = useState("");
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
+  // An account a partner created for a student opens here too (type=invite):
+  // same password form, worded as an activation. Read once, before the token
+  // is stripped from the address bar.
+  const [activation] = useState(() => new URLSearchParams(window.location.search).get("type") === "invite");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -46,7 +50,7 @@ export function ResetPassword() {
     if (!tokenHash) return fail("Ce lien est incomplet. Ouvrez-le directement depuis le courriel reçu.");
 
     let cancelled = false;
-    verifyRecoveryToken(tokenHash).then(({ error }) => {
+    verifyRecoveryToken(tokenHash, params.get("type") === "invite" ? "invite" : "recovery").then(({ error }) => {
       if (cancelled) return;
       if (error) return fail("Ce lien a expiré ou a déjà été utilisé.");
       // Strip the token from the address bar: it is spent, and it has no
@@ -76,7 +80,7 @@ export function ResetPassword() {
       <Card className="max-w-md mx-auto p-8 shadow-2xl shadow-blue-600/10 rise">
         <div className="text-center mb-7">
           <span className="w-12 h-12 rounded-2xl grad-brand text-white flex items-center justify-center mx-auto shadow-lg shadow-blue-600/30"><Lock size={20} /></span>
-          <h1 className={`font-display font-bold text-2xl mt-4 ${c.text}`}>{t("Nouveau mot de passe")}</h1>
+          <h1 className={`font-display font-bold text-2xl mt-4 ${c.text}`}>{t(activation ? "Activez votre compte" : "Nouveau mot de passe")}</h1>
         </div>
 
         {state === "verifying" && (
@@ -91,7 +95,7 @@ export function ResetPassword() {
             <AlertTriangle size={34} className="text-rose-500 mx-auto" />
             <p className={`mt-4 font-semibold ${c.text}`}>{t("Lien inutilisable")}</p>
             <p className={`mt-1.5 text-sm ${c.sub}`}>{t(problem)}</p>
-            <p className={`mt-1.5 text-sm ${c.sub}`}>{t("Demandez-en un nouveau : il reste valable 30 minutes.")}</p>
+            <p className={`mt-1.5 text-sm ${c.sub}`}>{t(activation ? "Utilisez « Mot de passe oublié » avec l'adresse qui a reçu l'invitation : vous recevrez un nouveau lien." : "Demandez-en un nouveau : il reste valable 30 minutes.")}</p>
             <Btn variant="accent" className="mt-6 w-full" onClick={() => nav("login")}>{t("Demander un nouveau lien")}</Btn>
           </div>
         )}
@@ -99,8 +103,8 @@ export function ResetPassword() {
         {state === "done" && (
           <div className="text-center py-4 rise">
             <CheckCircle2 size={34} className="text-emerald-500 mx-auto" />
-            <p className={`mt-4 font-semibold ${c.text}`}>{t("Mot de passe modifié")}</p>
-            <p className={`mt-1.5 text-sm ${c.sub}`}>{t("Vous pouvez désormais vous connecter avec votre nouveau mot de passe.")}</p>
+            <p className={`mt-4 font-semibold ${c.text}`}>{t(activation ? "Compte activé" : "Mot de passe modifié")}</p>
+            <p className={`mt-1.5 text-sm ${c.sub}`}>{t(activation ? "Bienvenue ! Il ne reste qu'à compléter votre profil." : "Vous pouvez désormais vous connecter avec votre nouveau mot de passe.")}</p>
             <Btn variant="accent" className="mt-6 w-full" onClick={() => nav("dashboard")}>{t("Continuer")}</Btn>
           </div>
         )}

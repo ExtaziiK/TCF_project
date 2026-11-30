@@ -275,6 +275,8 @@ export function mapSupabaseUser(session) {
     // An email account created with only an address and a password: first
     // name, username, country and the terms are still to collect (see signUp).
     profilePending: authUser.user_metadata?.profile_pending === true,
+    // Set on an account a partner created (« Inviter des élèves »): the code applied at checkout.
+    invitedCode: authUser.user_metadata?.invited_code || null,
     plan: authUser.app_metadata?.plan || "Basic",
     planLabel: authUser.app_metadata?.plan_label || null, // tier name (Starter / Pro / …), frozen at checkout — may show a legacy name for an older account
     premiumUntil: authUser.app_metadata?.premium_until || null,
@@ -338,9 +340,12 @@ export async function updatePassword(password) {
 // "otp_expired". Linking to this app instead means a scanner only fetches
 // static HTML: the token is spent here, in JavaScript, which scanners do not
 // run. See docs/email-templates/README.md.
-export async function verifyRecoveryToken(tokenHash) {
+// `type`: "recovery" (password reset, and a resent partner invitation) or
+// "invite" (the first link of an account a partner created — see
+// api/_lib/public/partner.js); verifying either confirms the address.
+export async function verifyRecoveryToken(tokenHash, type = "recovery") {
   if (!tokenHash) return { error: { message: "Lien incomplet." } };
-  const { data, error } = await (await getSupabase()).auth.verifyOtp({ token_hash: tokenHash, type: "recovery" });
+  const { data, error } = await (await getSupabase()).auth.verifyOtp({ token_hash: tokenHash, type: type === "invite" ? "invite" : "recovery" });
   return { session: data?.session || null, error };
 }
 

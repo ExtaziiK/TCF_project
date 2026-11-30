@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2 } from "lucide-react";
+import { Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2, UserPlus, Send, RotateCcw, XCircle } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn, Pill } from "@/components/common";
-import { getPartnerSpace } from "@/services/partnerService";
+import { getPartnerSpace, invitePartnerUser } from "@/services/partnerService";
 
 // « Espace partenaire » — what an activated partner sees once signed in with the
 // address they applied with (api/_lib/public/partner.js, GET): their code and
@@ -25,6 +25,7 @@ export function EspacePartenaire() {
     return () => { on = false; };
   }, []);
 
+  const reload = () => getPartnerSpace().then((r) => { if (r.ok) setSpace(r); });
   const locale = lang === "en" ? "en-CA" : "fr-FR";
   const money = (n, cur) => {
     try { return new Intl.NumberFormat(locale, { style: "currency", currency: cur, maximumFractionDigits: cur === "DZD" ? 0 : 2 }).format(n); } catch { return `${n} ${cur}`; }
@@ -62,7 +63,7 @@ export function EspacePartenaire() {
     );
   }
 
-  const { partner: p, summary, sales, payouts, referrals } = space;
+  const { partner: p, summary, sales, payouts, referrals, invites } = space;
   // The referral link pre-applies the code (src/utils/referral.js); the second
   // one is the page explaining how to type the code by hand.
   const refUrl = p.code ? `${window.location.origin}/?ref=${encodeURIComponent(p.code)}` : null;
@@ -204,6 +205,8 @@ export function EspacePartenaire() {
             </Card>
           )}
 
+          {p.status === "active" && <InviteCard invites={invites || []} date={date} onChange={reload} />}
+
           {(p.kind === "school" || p.kind === "teacher") && (
             <Card className="p-6">
               <div className="flex items-start gap-3">
@@ -225,5 +228,86 @@ export function EspacePartenaire() {
         </div>
       </div>
     </PageShell>
+  );
+}
+
+// « Inviter des élèves »: the partner types one or more addresses; each gets an
+// account and an email to choose a password (api/_lib/public/partner.js,
+// "invite"). Sent one by one so each address gets its own answer.
+function InviteCard({ invites, date, onChange }) {
+  const { c, t, notify } = useApp();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState([]); // [{ email, ok, message }]
+  const [resending, setResending] = useState(null);
+
+  const send = async () => {
+    const emails = [...new Set(text.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+    if (!emails.length) return notify(t("Saisissez au moins une adresse email."));
+    setBusy(true);
+    const out = [];
+    for (const email of emails) {
+      const r = await invitePartnerUser(email);
+      out.push({ email, ok: r.ok, message: r.ok ? t(r.resent ? "Invitation renvoyée" : "Invitation envoyée") : t(r.error || "Échec de l'envoi") });
+      setResults([...out]);
+    }
+    setBusy(false);
+    // Keep only the addresses that failed, so they can be fixed and sent again.
+    if (out.some((x) => x.ok)) { setText(out.filter((x) => !x.ok).map((x) => x.email).join("\n")); onChange(); }
+  };
+  const resend = async (email) => {
+    setResending(email);
+    const r = await invitePartnerUser(email);
+    setResending(null);
+    notify(r.ok ? t("Invitation renvoyée.") : t(r.error || "Échec de l'envoi"));
+    if (r.ok) onChange();
+  };
+
+  return (
+    <Card className="p-6">
+      <div className="flex items-start gap-3">
+        <span className="w-10 h-10 rounded-2xl bg-blue-600/10 text-blue-600 grid place-items-center shrink-0"><UserPlus size={18} /></span>
+        <div className="min-w-0 flex-1">
+          <p className={`font-display font-bold ${c.text}`}>{t("Inviter des élèves")}</p>
+          <p className={`mt-1 text-sm ${c.sub}`}>{t("Saisissez leur adresse email : chacun reçoit un email pour choisir son mot de passe et activer son compte.")}</p>
+        </div>
+      </div>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={3} placeholder={t("eleve1@exemple.com, eleve2@exemple.com…")}
+        className={`mt-4 w-full px-4 py-3 rounded-2xl border text-sm outline-none focus:border-blue-600 ${c.inputCls}`} />
+      <div className="mt-3 flex items-center gap-3 flex-wrap">
+        <Btn small icon={Send} disabled={busy || !text.trim()} onClick={send}>{t(busy ? "Envoi…" : "Envoyer les invitations")}</Btn>
+        <span className={`text-xs ${c.faint}`}>{t("Jusqu'à 20 adresses à la fois, 30 par jour.")}</span>
+      </div>
+      {results.length > 0 && (
+        <ul className="mt-3 space-y-1">
+          {results.map((r) => (
+            <li key={r.email} className={`text-sm flex items-start gap-2 ${r.ok ? "text-emerald-600" : "text-rose-600"}`}>
+              {r.ok ? <Check size={15} className="shrink-0 mt-0.5" /> : <XCircle size={15} className="shrink-0 mt-0.5" />}
+              <span className="min-w-0"><span className="font-semibold">{r.email}</span> — {r.message}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {invites.length > 0 && (
+        <div className="mt-5">
+          <p className={`text-xs font-bold uppercase tracking-widest mb-2 ${c.faint}`}>{t("Vos invitations")}</p>
+          <div className="divide-y divide-slate-500/10">
+            {invites.map((x) => (
+              <div key={x.email} className="flex items-center gap-3 py-2 text-sm flex-wrap">
+                <span className={`flex-1 min-w-0 truncate ${c.text}`}>{x.email}</span>
+                <span className={`text-xs ${c.faint}`}>{date(x.invitedAt)}</span>
+                {x.activated ? <Pill tone="green">{t("Activé")}</Pill> : x.gone ? <Pill tone="slate">{t("Compte supprimé")}</Pill> : <Pill tone="amber">{t("En attente")}</Pill>}
+                {!x.activated && !x.gone && (
+                  <button type="button" onClick={() => resend(x.email)} disabled={resending === x.email}
+                    className={`inline-flex items-center gap-1 text-xs font-semibold text-blue-600 disabled:opacity-50`}>
+                    <RotateCcw size={12} /> {t(resending === x.email ? "Envoi…" : "Renvoyer")}
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
   );
 }

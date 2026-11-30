@@ -5,7 +5,7 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -186,12 +186,23 @@ async function space(req, res) {
   }
 
   const count = (kind) => admin.from("partner_referrals").select("id", { count: "exact", head: true }).eq("partner_id", p.id).eq("kind", kind);
-  const [{ data: sales }, { data: payouts }, visits, signups] = await Promise.all([
+  const [{ data: sales }, { data: payouts }, visits, signups, { data: inviteRows }] = await Promise.all([
     admin.from("partner_sales").select("occurred_at, source, amount, currency, plan, commission_pct, commission").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(500),
     admin.from("partner_payouts").select("paid_at, amount, currency, method, note").eq("partner_id", p.id).order("paid_at", { ascending: false }),
     count("visit"),
     count("signup"),
+    admin.from("partner_invites").select("email, user_id, invited_at, last_sent_at").eq("partner_id", p.id).order("invited_at", { ascending: false }).limit(100),
   ]);
+  // Each invitation's status, read from the account: activated once the
+  // student chose a password (which confirms the address).
+  const invites = await Promise.all((inviteRows || []).map(async (r) => {
+    let activated = false;
+    if (r.user_id) {
+      const { data: u } = await admin.auth.admin.getUserById(r.user_id).catch(() => ({ data: null }));
+      activated = !!u?.user?.email_confirmed_at;
+    }
+    return { email: r.email, invitedAt: r.invited_at, lastSentAt: r.last_sent_at, activated, gone: !r.user_id };
+  }));
   return res.status(200).json({
     partner: {
       kind: p.kind, name: p.name, email: p.email, code: p.code, status: p.status,
@@ -202,6 +213,7 @@ async function space(req, res) {
     summary: salesSummary(sales || [], payouts || []),
     // Missing table (20261130 not applied) reads as no referrals yet.
     referrals: { visits: visits.count || 0, signups: signups.count || 0 },
+    invites,
     sales: (sales || []).slice(0, 100),
     payouts: payouts || [],
   });
@@ -242,7 +254,95 @@ async function referral(req, res, b) {
   return res.status(200).json({ ok: !error });
 }
 
+// POST { action: "invite", email } — an active partner creates an account for
+// a student (« Inviter des élèves » in the partner space). The account is a
+// normal auth user, created UNCONFIRMED with a one-time invitation link that
+// we email ourselves (inviteEmail): the student confirms the address by
+// choosing a password on /nouveau-mot-de-passe, then completes the usual
+// profile popup (profile_pending). user_metadata.invited_code makes the
+// partner's code apply at checkout (src/utils/referral.js).
+//
+// An address that already has an account is refused with a clear message —
+// never a second account, never an email to someone who did not ask — except
+// a student THIS partner invited who has not activated yet: they get a fresh
+// link (a recovery link, since the account now exists).
+export const INVITES_PER_DAY = 30;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const alreadyRegistered = (error) => /already.*registered|already exists|email_exists/i.test(`${error?.code || ""} ${error?.message || ""}`);
+
+async function invite(req, res) {
+  const user = await requireUser(req);
+  const { data: p } = await admin.from("partners").select("id, name, code, discount_pct, status").eq("user_id", user.id).maybeSingle();
+  if (!p) return res.status(403).json({ error: "Réservé aux partenaires." });
+  if (p.status !== "active") return res.status(403).json({ error: "Votre partenariat est en pause." });
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  if (!EMAIL_RE.test(email) || email.length > 200) return res.status(400).json({ error: "Adresse email invalide." });
+  if (email === String(user.email || "").toLowerCase()) return res.status(400).json({ error: "C'est votre propre adresse." });
+  // Checked before anything is created: an account nobody is told about is worse than none.
+  if (!mailConfigured()) return res.status(503).json({ error: "L'envoi d'emails n'est pas configuré." });
+  await enforceRateLimit(req, { name: "partner-invite", limit: INVITES_PER_DAY, windowSeconds: 86400, userId: user.id });
+
+  const { data: existing } = await admin.from("partner_invites").select("id, user_id, sent_count").eq("partner_id", p.id).eq("email", email).maybeSingle();
+
+  let link;
+  let userId = null;
+  let resent = false;
+  const { data, error } = await admin.auth.admin.generateLink({
+    type: "invite",
+    email,
+    options: { data: { profile_pending: true, invited_by_partner: p.id, ...(p.code ? { invited_code: p.code } : {}) } },
+  });
+  if (!error) {
+    // For an address still waiting, Supabase issues a fresh link and cancels
+    // the old one (checked against the live project): that is our « Renvoyer ».
+    link = activationUrl(data.properties.hashed_token, "invite");
+    userId = data.user?.id || null;
+    resent = !!existing;
+  } else if (alreadyRegistered(error) && existing?.user_id) {
+    // Ours, and still waiting: send a fresh link, unless they activated since.
+    const { data: u } = await admin.auth.admin.getUserById(existing.user_id);
+    if (u?.user?.email_confirmed_at) return res.status(409).json({ error: "Cet élève a déjà activé son compte." });
+    const { data: r, error: rErr } = await admin.auth.admin.generateLink({ type: "recovery", email });
+    if (rErr) return res.status(502).json({ error: "L'invitation n'a pas pu être renvoyée." });
+    link = activationUrl(r.properties.hashed_token, "recovery");
+    userId = existing.user_id;
+    resent = true;
+  } else if (alreadyRegistered(error)) {
+    return res.status(409).json({ error: "Cette adresse a déjà un compte TCF Passerelle. Partagez-lui plutôt votre lien de parrainage." });
+  } else {
+    console.warn("partner invite:", error.message);
+    return res.status(502).json({ error: "Le compte n'a pas pu être créé. Réessayez dans un instant." });
+  }
+
+  // Who invited whom (missing table = the invitation still goes out).
+  const now = new Date().toISOString();
+  if (existing) {
+    await admin.from("partner_invites").update({ user_id: userId, last_sent_at: now, sent_count: (existing.sent_count || 1) + 1 }).eq("id", existing.id);
+  } else {
+    const { error: iErr } = await admin.from("partner_invites").insert({ partner_id: p.id, email, user_id: userId });
+    if (iErr) console.warn("partner invite row:", iErr.message);
+    // It is also a signup the partner brought (one partner per account).
+    if (userId) await admin.from("partner_referrals").insert({ partner_id: p.id, kind: "signup", user_id: userId }).then(() => {}, () => {});
+  }
+
+  try {
+    const { subject, html } = inviteEmail({ partner: p, email, link });
+    await sendMail({ to: email, subject, html });
+  } catch (err) {
+    console.warn("partner invite email:", err.message);
+    return res.status(502).json({ error: "Le compte est créé, mais l'email n'est pas parti. Utilisez « Renvoyer »." });
+  }
+  return res.status(200).json({ ok: true, resent });
+}
+
 export default async function partner(req, res) {
+  if (req.method === "POST" && req.body?.action === "invite") {
+    try {
+      return await invite(req, res);
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message || "Invitation impossible." });
+    }
+  }
   if (req.method === "POST" && ["visit", "signup"].includes(req.body?.action)) {
     try {
       return await referral(req, res, req.body);

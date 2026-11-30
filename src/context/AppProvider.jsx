@@ -24,7 +24,7 @@ import { loadLang, saveLang, translate, loadEnglish, englishReady } from "@/i18n
 import { loadDark, saveDark } from "@/constants/theme";
 import { routeFromPath, pathForRoute, applyRouteMeta, injectStructuredData } from "@/constants/seo";
 import { TOUR_STEPS } from "@/constants/tour";
-import { reportReferralSignup } from "@/utils/referral";
+import { reportReferralSignup, rememberInvitedCode } from "@/utils/referral";
 
 // Why this device was signed out, in the user's words. "revoked" is an admin
 // disconnect from the Users panel; anything else is the device-limit eviction
@@ -284,6 +284,8 @@ export function AppProvider({ children }) {
   // Came through a partner's referral link, then signed in: credit the signup
   // to that partner (once; the server only counts new accounts).
   useEffect(() => { if (user?.id) reportReferralSignup(user); }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An account a partner created carries the partner's code: apply it at checkout.
+  useEffect(() => { if (user?.invitedCode) rememberInvitedCode(user.invitedCode); }, [user?.invitedCode]);
 
   // UI language (fr = source, en = dictionary lookup). Persisted so the
   // choice survives reloads; <html lang> is kept in sync for a11y/SEO.

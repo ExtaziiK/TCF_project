@@ -49,6 +49,29 @@ function visitorId() {
 const post = (body, headers = {}) =>
   fetch("/api/public/partner", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }).catch(() => {});
 
+// Pre-applies the code for this tab if there is a live referral and nothing
+// else is pending (the visitor may have typed their own code).
+function seedPending() {
+  const ref = getReferral();
+  let seeded = false;
+  try { seeded = sessionStorage.getItem(SEEDED_KEY) === "1"; } catch { /* private mode */ }
+  if (ref && !seeded && !getPendingPromo()) {
+    setPendingPromo(ref.code);
+    try { sessionStorage.setItem(SEEDED_KEY, "1"); } catch { /* private mode */ }
+  }
+}
+
+// An account a partner created (user_metadata.invited_code, see
+// api/_lib/public/partner.js "invite"): their code works like their link, so
+// it is applied at checkout without the student typing it. A link opened
+// since then (a fresher referral) is left alone.
+export function rememberInvitedCode(code) {
+  const clean = String(code || "").trim().toUpperCase();
+  if (!CODE_RE.test(clean) || getReferral()) return;
+  local.set(REF_KEY, JSON.stringify({ code: clean, at: Date.now() }));
+  seedPending();
+}
+
 // Reads ?ref= from the address bar (then removes it), and seeds the pending
 // promo for this tab. Called once, before the app renders (main.jsx).
 export function captureReferral() {
@@ -71,13 +94,7 @@ export function captureReferral() {
         }
       }
     }
-    const ref = getReferral();
-    let seeded = false;
-    try { seeded = sessionStorage.getItem(SEEDED_KEY) === "1"; } catch { /* private mode */ }
-    if (ref && !seeded && !getPendingPromo()) {
-      setPendingPromo(ref.code);
-      try { sessionStorage.setItem(SEEDED_KEY, "1"); } catch { /* private mode */ }
-    }
+    seedPending();
   } catch { /* never break the page over a referral */ }
 }
 
