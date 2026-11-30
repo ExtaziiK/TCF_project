@@ -5,7 +5,7 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary, activationUrl, inviteEmail } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -295,7 +295,7 @@ async function invite(req, res) {
   if (!error) {
     // For an address still waiting, Supabase issues a fresh link and cancels
     // the old one (checked against the live project): that is our « Renvoyer ».
-    link = activationUrl(data.properties.hashed_token, "invite");
+    link = activationUrl(data.properties.hashed_token, "invite", linkBase(req.headers.origin));
     userId = data.user?.id || null;
     resent = !!existing;
   } else if (alreadyRegistered(error) && existing?.user_id) {
@@ -304,7 +304,7 @@ async function invite(req, res) {
     if (u?.user?.email_confirmed_at) return res.status(409).json({ error: "Cet élève a déjà activé son compte." });
     const { data: r, error: rErr } = await admin.auth.admin.generateLink({ type: "recovery", email });
     if (rErr) return res.status(502).json({ error: "L'invitation n'a pas pu être renvoyée." });
-    link = activationUrl(r.properties.hashed_token, "recovery");
+    link = activationUrl(r.properties.hashed_token, "recovery", linkBase(req.headers.origin));
     userId = existing.user_id;
     resent = true;
   } else if (alreadyRegistered(error)) {

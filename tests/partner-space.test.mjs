@@ -106,3 +106,12 @@ test("an invitation links to our own password page, never to Supabase's verify U
   const plain = inviteEmail({ partner: { name: "Prof Ali" }, email: "e@x.dz", link });
   assert.doesNotMatch(plain.html, /réduction/, "no code, no discount sentence");
 });
+
+test("the activation link opens the live site, or this project's own preview — nothing else", async () => {
+  const { linkBase } = await import("../api/_lib/partners.js");
+  assert.equal(linkBase("https://tcf-project-pxt9-mg1xq9i7b-extaziiks-projects.vercel.app"), "https://tcf-project-pxt9-mg1xq9i7b-extaziiks-projects.vercel.app");
+  assert.equal(linkBase("https://www.tcfpasserelle.com"), "https://www.tcfpasserelle.com");
+  assert.equal(linkBase("https://evil.example"), "https://www.tcfpasserelle.com");
+  assert.equal(linkBase("https://tcf-project-pxt9-x-extaziiks-projects.vercel.app.evil.com"), "https://www.tcfpasserelle.com");
+  assert.equal(linkBase(undefined), "https://www.tcfpasserelle.com");
+});

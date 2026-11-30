@@ -180,8 +180,15 @@ export function declinedEmail({ app, message }) {
 // redeems the single-use token in JavaScript (so a mail scanner fetching the
 // link cannot spend it — see src/pages/ResetPassword.jsx). `type` is "invite"
 // for a first invitation, "recovery" for a resend to an account that exists.
-export const activationUrl = (tokenHash, type = "invite") =>
-  `${SITE}/nouveau-mot-de-passe?token_hash=${encodeURIComponent(tokenHash)}&type=${type === "recovery" ? "recovery" : "invite"}`;
+export const activationUrl = (tokenHash, type = "invite", base = SITE) =>
+  `${base}/nouveau-mot-de-passe?token_hash=${encodeURIComponent(tokenHash)}&type=${type === "recovery" ? "recovery" : "invite"}`;
+
+// The site the link should open: the live site, or — when the partner invites
+// from one of this project's Vercel previews — that preview, so a change can be
+// tried end to end before it ships. Any other origin falls back to the live
+// site; the header is only ever compared, never trusted as a URL.
+const PREVIEW_ORIGIN = /^https:\/\/tcf-project-pxt9-[a-z0-9-]+-extaziiks-projects\.vercel\.app$/;
+export const linkBase = (origin) => (PREVIEW_ORIGIN.test(String(origin || "")) ? String(origin) : SITE);
 
 // To a student a partner invited (POST action "invite"). French: the students
 // are preparing a French exam, and the partner's own language is not theirs.
