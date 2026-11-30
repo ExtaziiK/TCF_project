@@ -40,7 +40,7 @@ export const TESTS = ["TCF Canada", "TCF tout public", "TCF Québec", "TEF", "DE
 export const STUDENT_BANDS = ["1 à 10", "11 à 30", "31 à 100", "Plus de 100"];
 export const AUDIENCE_BANDS = ["Moins de 1 000", "1 000 à 10 000", "10 000 à 100 000", "Plus de 100 000"];
 export const COURSE_FORMATS = { online: "En ligne", onsite: "En présentiel", both: "Les deux" };
-export const PAYOUT_METHODS = { wise: "Wise", bank: "Virement bancaire", baridimob: "BaridiMob / CCP" };
+export const PAYOUT_METHODS = { bank: "Virement bancaire", baridimob: "BaridiMob / CCP" };
 const LINK_KEYS = ["instagram", "youtube", "tiktok", "other"];
 // Who gets a promo code of their own (schools sign a group agreement instead).
 export const CODE_KINDS = ["teacher", "creator"];

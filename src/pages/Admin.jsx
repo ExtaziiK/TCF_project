@@ -2663,7 +2663,7 @@ const PARTNER_KINDS = {
   other: { label: "Autre", icon: Handshake },
 };
 const COURSE_FORMAT_LABELS = { online: "En ligne", onsite: "En présentiel", both: "En ligne et en présentiel" };
-const PAYOUT_LABELS = { wise: "Wise", bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
+const PAYOUT_LABELS = { bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
 const PARTNER_TONES = { new: "amber", meeting: "blue", accepted: "green", declined: "slate" };
 const partnerStatusLabel = (id) => PARTNER_STATUSES.find((s) => s.id === id)?.label || id;
 // Same defaults as DEFAULT_MESSAGES in api/_lib/partners.js; edited before sending.

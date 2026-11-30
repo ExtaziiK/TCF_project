@@ -25,7 +25,7 @@ const admin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_S
 
 const CODE_KINDS = ["teacher", "creator"];
 const SCHOOL_KINDS = ["school"];
-const PAYOUT_METHODS = ["wise", "bank", "baridimob", "cash", "other"];
+const PAYOUT_METHODS = ["bank", "baridimob", "cash", "other"];
 const pctOrNull = (v, { min = 0 } = {}) => {
   if (v === "" || v == null) return null;
   const n = Number(v);

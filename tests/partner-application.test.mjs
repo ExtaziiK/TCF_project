@@ -59,11 +59,11 @@ test("other proposals need a message; unknown kinds and bad emails are refused",
 test("the email lines carry only what was filled in, never the payout details", () => {
   const { row } = cleanApplication({
     ...base, kind: "creator", desiredCode: "AMINE15", links: { instagram: "https://instagram.com/x" },
-    audienceSize: "10 000 à 100 000", payoutMethod: "wise", payoutDetails: "amine@wise.com",
+    audienceSize: "10 000 à 100 000", payoutMethod: "bank", payoutDetails: "RIB 0012 3456 7890",
   });
   const lines = applicationLines(row);
   assert.deepEqual(lines.map(([k]) => k), ["Type", "Pays", "Liens", "Audience", "Code souhaité", "Paiement"]);
-  assert.ok(!lines.some(([, v]) => String(v).includes("amine@wise.com")));
+  assert.ok(!lines.some(([, v]) => String(v).includes("0012 3456 7890")));
 });
 
 // Referral links (?ref=CODE): what the server accepts as a visit or a signup.

@@ -17,7 +17,7 @@ const TESTS = ["TCF Canada", "TCF tout public", "TCF Québec", "TEF", "DELF / DA
 const STUDENT_BANDS = ["1 à 10", "11 à 30", "31 à 100", "Plus de 100"];
 const AUDIENCE_BANDS = ["Moins de 1 000", "1 000 à 10 000", "10 000 à 100 000", "Plus de 100 000"];
 const COURSE_FORMATS = [["online", "En ligne"], ["onsite", "En présentiel"], ["both", "Les deux"]];
-const PAYOUT_METHODS = [["wise", "Wise"], ["bank", "Virement bancaire"], ["baridimob", "BaridiMob / CCP"]];
+const PAYOUT_METHODS = [["bank", "Virement bancaire"], ["baridimob", "BaridiMob / CCP"]];
 const CODE_KINDS = ["teacher", "creator"];
 
 const KINDS = [
@@ -63,7 +63,7 @@ const FAQ = [
   ["Faut-il déjà utiliser TCF Passerelle ?", "Non. Vous pouvez essayer gratuitement les trois premiers quiz de chaque épreuve avant de nous écrire."],
   ["Est-ce payant pour moi ?", "Non. Devenir partenaire est gratuit et sans engagement."],
   ["Comment est fixée ma rémunération ?", "Pendant le rendez-vous : nous convenons ensemble de la remise pour vos élèves ou votre audience et de votre commission, puis nous vous les confirmons par écrit avant d'activer votre code."],
-  ["Comment suis-je payé ?", "Par Wise, par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Le rythme des versements est précisé dans l'accord."],
+  ["Comment suis-je payé ?", "Par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Le rythme des versements est précisé dans l'accord."],
   ["Puis-je être en dehors du Canada ?", "Oui. Nos candidats se préparent depuis l'Algérie, le Maroc, la Tunisie, l'Afrique de l'Ouest, la France et le Canada."],
   ["Comment cela fonctionne-t-il pour une école ?", "Vos élèves reçoivent un accès groupé. Vous gérez vos enseignants et vos élèves, et un espace enseignant vous permettra de suivre la progression de chacun."],
 ];
@@ -227,7 +227,7 @@ export function Partenaires() {
                   </label>
                   <div className="grid sm:grid-cols-2 gap-4">
                     <label><span className={lbl}>{t("Recevoir vos paiements par")}</span>{select("payoutMethod", PAYOUT_METHODS)}</label>
-                    <label><span className={lbl}>{t("E-mail Wise, RIB ou numéro CCP")}</span><input value={form.payoutDetails} onChange={set("payoutDetails")} placeholder={t("Facultatif, à donner plus tard")} className={inp} /></label>
+                    <label><span className={lbl}>{t("RIB ou numéro CCP")}</span><input value={form.payoutDetails} onChange={set("payoutDetails")} placeholder={t("Facultatif, à donner plus tard")} className={inp} /></label>
                   </div>
                 </div>
               )}

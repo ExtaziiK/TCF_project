@@ -12,7 +12,7 @@ import { getPartnerSpace } from "@/services/partnerService";
 
 const KIND_TITLES = { school: "École / centre de langues", teacher: "Professeur de français", creator: "Créateur de contenu", other: "Partenaire" };
 const SOURCE_LABELS = { stripe: "Carte", dzd: "Virement" };
-const METHOD_LABELS = { wise: "Wise", bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
+const METHOD_LABELS = { bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
 
 export function EspacePartenaire() {
   const { c, t, lang, nav, user, notify } = useApp();
