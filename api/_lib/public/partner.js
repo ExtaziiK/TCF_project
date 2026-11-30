@@ -5,7 +5,7 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, DEFAULT_COMMISSIONS } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -187,8 +187,8 @@ async function space(req, res) {
 
   const count = (kind) => admin.from("partner_referrals").select("id", { count: "exact", head: true }).eq("partner_id", p.id).eq("kind", kind);
   const [{ data: sales }, { data: payouts }, visits, signups, { data: inviteRows }] = await Promise.all([
-    admin.from("partner_sales").select("occurred_at, source, amount, currency, plan, commission_pct, commission").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(500),
-    admin.from("partner_payouts").select("paid_at, amount, currency, method, note").eq("partner_id", p.id).order("paid_at", { ascending: false }),
+    admin.from("partner_sales").select("occurred_at, source, plan, plan_key, buyer_label, commission, commission_currency").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(1000),
+    admin.from("partner_payouts").select("paid_at, amount, currency, method, note, period").eq("partner_id", p.id).order("paid_at", { ascending: false }),
     count("visit"),
     count("signup"),
     admin.from("partner_invites").select("email, user_id, invited_at, last_sent_at").eq("partner_id", p.id).order("invited_at", { ascending: false }).limit(100),
@@ -207,7 +207,7 @@ async function space(req, res) {
     partner: {
       kind: p.kind, name: p.name, email: p.email, code: p.code, status: p.status,
       discountPct: p.discount_pct != null ? Number(p.discount_pct) : null,
-      commissionPct: p.commission_pct != null ? Number(p.commission_pct) : null,
+      commissions: { ...DEFAULT_COMMISSIONS, ...(p.commissions || {}) },
       seats: p.seats, accessUntil: p.access_until, since: p.created_at,
     },
     summary: salesSummary(sales || [], payouts || []),
@@ -220,16 +220,26 @@ async function space(req, res) {
 }
 
 // POST { action: "visit" | "signup", code, visitorId } — a referral link
-// (?ref=CODE, src/utils/referral.js) was opened, or an account was created
-// after one. Always answers 200 { ok }: the visitor's page must never show an
-// error for this, and a bot learns nothing from a refusal. Only an ACTIVE
-// partner's code counts. A signup needs a signed-in account created in the
-// last 7 days — an old account opening a link is not a referral.
+// (?ref=CODE, src/utils/referral.js) was opened, or a signed-in account carries
+// one. Always answers 200: the visitor's page must never show an error for
+// this, and a bot learns nothing from a refusal. Only an ACTIVE partner counts.
+//
+// "signup" ties the account to the partner for good (attachBuyer: first
+// partner wins, never the partner themselves) when it is NEW (created in the
+// last 7 days) or has NEVER PAID — so a partner cannot claim the renewals of
+// customers who were already ours by sharing a link with them.
+//
+// "visit" also tells the browser whether the partner's code gives a discount:
+// only then is it pre-applied at checkout (it would otherwise be refused by
+// Stripe, and would hide the welcome offer for nothing).
 export const REFERRAL_CODE_RE = /^[A-Z0-9_-]{3,30}$/;
 export const VISITOR_RE = /^[a-z0-9-]{8,64}$/;
 export const SIGNUP_WINDOW_DAYS = 7;
 export const isRecentAccount = (createdAt, now = Date.now()) =>
   !!createdAt && now - Date.parse(createdAt) <= SIGNUP_WINDOW_DAYS * 24 * 3600 * 1000;
+// Never paid: no plan was ever written on the account (a pass, granted or
+// bought, always leaves plan_label or premium_until behind).
+export const hasNeverPaid = (appMeta = {}) => appMeta.plan !== "Premium" && !appMeta.plan_label && !appMeta.premium_until;
 
 async function referral(req, res, b) {
   const code = String(b.code || "").trim().toUpperCase();
@@ -239,19 +249,24 @@ async function referral(req, res, b) {
   let user = null;
   if (b.action === "signup") {
     user = await requireUser(req).catch(() => null);
-    if (!user || !isRecentAccount(user.created_at)) return res.status(200).json({ ok: false });
+    if (!user) return res.status(200).json({ ok: false });
   } else {
     await enforceRateLimit(req, { name: "partner-visit", limit: 30, windowSeconds: 3600 });
   }
 
-  const { data: p } = await admin.from("partners").select("id").eq("code", code).eq("status", "active").maybeSingle();
+  const { data: p } = await admin.from("partners").select("id, user_id, discount_pct").eq("code", code).eq("status", "active").maybeSingle();
   if (!p) return res.status(200).json({ ok: false });
-  const { error } = await admin.from("partner_referrals").insert({
-    partner_id: p.id, kind: b.action, visitor_id: visitorId, user_id: user?.id || null,
-  });
-  // 23505: already counted (same browser, or the account already has a partner).
+
+  if (b.action === "signup") {
+    const recent = isRecentAccount(user.created_at);
+    if (!recent && !hasNeverPaid(user.app_metadata)) return res.status(200).json({ ok: false });
+    const ok = await attachBuyer(admin, p, user.id, recent ? "link" : "existing");
+    return res.status(200).json({ ok });
+  }
+  const { error } = await admin.from("partner_referrals").insert({ partner_id: p.id, kind: "visit", visitor_id: visitorId });
+  // 23505: this browser was already counted for this partner.
   if (error && error.code !== "23505") console.warn("partner referral:", error.message);
-  return res.status(200).json({ ok: !error });
+  return res.status(200).json({ ok: !error, discount: !!p.discount_pct });
 }
 
 // POST { action: "invite", email } — an active partner creates an account for
@@ -272,7 +287,7 @@ const alreadyRegistered = (error) => /already.*registered|already exists|email_e
 
 async function invite(req, res) {
   const user = await requireUser(req);
-  const { data: p } = await admin.from("partners").select("id, name, code, discount_pct, status").eq("user_id", user.id).maybeSingle();
+  const { data: p } = await admin.from("partners").select("id, user_id, name, code, discount_pct, status").eq("user_id", user.id).maybeSingle();
   if (!p) return res.status(403).json({ error: "Réservé aux partenaires." });
   if (p.status !== "active") return res.status(403).json({ error: "Votre partenariat est en pause." });
   const email = String(req.body?.email || "").trim().toLowerCase();
@@ -290,7 +305,8 @@ async function invite(req, res) {
   const { data, error } = await admin.auth.admin.generateLink({
     type: "invite",
     email,
-    options: { data: { profile_pending: true, invited_by_partner: p.id, ...(p.code ? { invited_code: p.code } : {}) } },
+    // invited_code pre-applies the partner's code at checkout — only when it gives a discount.
+    options: { data: { profile_pending: true, invited_by_partner: p.id, ...(p.code && p.discount_pct ? { invited_code: p.code } : {}) } },
   });
   if (!error) {
     // For an address still waiting, Supabase issues a fresh link and cancels
@@ -321,8 +337,9 @@ async function invite(req, res) {
   } else {
     const { error: iErr } = await admin.from("partner_invites").insert({ partner_id: p.id, email, user_id: userId });
     if (iErr) console.warn("partner invite row:", iErr.message);
-    // It is also a signup the partner brought (one partner per account).
-    if (userId) await admin.from("partner_referrals").insert({ partner_id: p.id, kind: "signup", user_id: userId }).then(() => {}, () => {});
+    // The student is the partner's for good (one partner per account): every
+    // purchase they make earns the partner their commission.
+    if (userId) await attachBuyer(admin, p, userId, "invite");
   }
 
   try {

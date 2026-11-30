@@ -5,16 +5,14 @@ import { getPendingPromo, setPendingPromo } from "@/utils/dzCheckout";
 // Opening one:
 //   - remembers the partner's code in this browser for REFERRAL_DAYS
 //     (localStorage, so it survives closing the tab and coming back days later);
-//   - pre-applies it at checkout by seeding the "pending promo" the Tarifs page
-//     already re-validates against Stripe (usePricingSelection) — once per tab,
-//     so a visitor who clears the field is not handed the code again on every
-//     page;
-//   - reports the visit once per browser per partner (api/_lib/public/partner.js).
-// After signing in, a NEW account with a referral in its browser is reported as
-// that partner's signup (the server checks the account's age).
-//
-// Commission still follows the code used at payment (partner_sales); the link
-// only makes sure the code is there. Everything here is best effort: blocked
+//   - reports the visit once per browser per partner (api/_lib/public/partner.js),
+//     whose answer says whether the partner's code gives a discount — only then
+//     is it pre-applied at checkout (the Tarifs page's "pending promo"), once
+//     per tab, so a visitor who clears the field is not handed it again.
+// After signing in, an account with a referral in its browser is reported and,
+// if it is new or has never paid, tied to that partner for good: every purchase
+// it makes then earns the partner their commission (api/_lib/partners.js),
+// whether or not a code is used. Everything here is best effort: blocked
 // storage or a failed request never affects the page.
 
 const REF_KEY = "passerelle.referral";
@@ -49,13 +47,16 @@ function visitorId() {
 const post = (body, headers = {}) =>
   fetch("/api/public/partner", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }).catch(() => {});
 
-// Pre-applies the code for this tab if there is a live referral and nothing
-// else is pending (the visitor may have typed their own code).
+// Pre-applies the code for this tab if there is a live referral whose partner
+// gives a DISCOUNT (ref.discount, told by the server on the first visit) and
+// nothing else is pending (the visitor may have typed their own code). A code
+// without a discount is not a Stripe code: pre-filling it would only be
+// refused, and would hide the welcome offer meanwhile.
 function seedPending() {
   const ref = getReferral();
   let seeded = false;
   try { seeded = sessionStorage.getItem(SEEDED_KEY) === "1"; } catch { /* private mode */ }
-  if (ref && !seeded && !getPendingPromo()) {
+  if (ref?.discount && !seeded && !getPendingPromo()) {
     setPendingPromo(ref.code);
     try { sessionStorage.setItem(SEEDED_KEY, "1"); } catch { /* private mode */ }
   }
@@ -68,7 +69,8 @@ function seedPending() {
 export function rememberInvitedCode(code) {
   const clean = String(code || "").trim().toUpperCase();
   if (!CODE_RE.test(clean) || getReferral()) return;
-  local.set(REF_KEY, JSON.stringify({ code: clean, at: Date.now() }));
+  // invited_code is only set for a partner whose code gives a discount.
+  local.set(REF_KEY, JSON.stringify({ code: clean, at: Date.now(), discount: true }));
   seedPending();
 }
 
@@ -85,12 +87,23 @@ export function captureReferral() {
       if (CODE_RE.test(code)) {
         // A new link replaces an older one: the latest partner is the one the
         // visitor just chose to follow.
-        local.set(REF_KEY, JSON.stringify({ code, at: Date.now() }));
+        // Reopening the same link keeps what the server said about its discount.
+        const before = getReferral();
+        local.set(REF_KEY, JSON.stringify({ code, at: Date.now(), discount: before?.code === code ? !!before.discount : false }));
         try { sessionStorage.removeItem(SEEDED_KEY); } catch { /* private mode */ }
         const seen = `passerelle.referralVisit:${code}`;
         if (!local.get(seen)) {
           local.set(seen, "1");
-          post({ action: "visit", code, visitorId: visitorId() });
+          post({ action: "visit", code, visitorId: visitorId() })
+            .then((res) => res?.json?.())
+            .then((json) => {
+              if (!json?.discount) return;
+              const ref = getReferral();
+              if (ref?.code !== code) return;
+              local.set(REF_KEY, JSON.stringify({ ...ref, discount: true }));
+              seedPending();
+            })
+            .catch(() => {});
         }
       }
     }

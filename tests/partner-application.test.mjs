@@ -85,3 +85,11 @@ test("only an account created in the last 7 days counts as a referral signup", (
   assert.ok(!isRecentAccount("2026-11-20T12:00:00Z", now));
   assert.ok(!isRecentAccount(null, now));
 });
+
+test("an existing account can be tied through a link only if it has never paid", async () => {
+  const { hasNeverPaid } = await import("../api/_lib/public/partner.js");
+  assert.ok(hasNeverPaid({}));
+  assert.ok(hasNeverPaid({ role: "moderator" }));
+  assert.ok(!hasNeverPaid({ plan: "Premium", plan_label: "Pro", premium_until: "2026-12-01" }));
+  assert.ok(!hasNeverPaid({ plan: "Basic", plan_label: "Starter", premium_until: "2026-01-01" }), "an expired pass still means they were ours");
+});

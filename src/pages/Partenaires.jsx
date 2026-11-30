@@ -34,8 +34,8 @@ const KINDS = [
     id: "teacher", label: "Professeur", Icon: GraduationCap,
     title: "Professeurs de français",
     points: [
-      "Un code promo à votre nom pour vos élèves",
-      "Une commission sur chaque abonnement vendu avec votre code",
+      "Un lien de parrainage à votre nom pour vos élèves",
+      "Une commission en dinars sur chaque forfait acheté par vos filleuls, à vie",
       "Un accès Premium offert pour préparer vos cours",
     ],
   },
@@ -43,8 +43,8 @@ const KINDS = [
     id: "creator", label: "Créateur de contenu", Icon: Video,
     title: "Créateurs de contenu",
     points: [
-      "Un code promo à votre nom pour votre audience",
-      "Une commission sur chaque abonnement vendu avec votre code",
+      "Un lien de parrainage à votre nom pour votre audience",
+      "Une commission en dinars sur chaque forfait acheté par vos filleuls, à vie",
       "Un accès Premium offert pour tester la plateforme",
     ],
   },
@@ -62,8 +62,8 @@ const KINDS = [
 const FAQ = [
   ["Faut-il déjà utiliser TCF Passerelle ?", "Non. Vous pouvez essayer gratuitement les trois premiers quiz de chaque épreuve avant de nous écrire."],
   ["Est-ce payant pour moi ?", "Non. Devenir partenaire est gratuit et sans engagement."],
-  ["Comment est fixée ma rémunération ?", "Pendant le rendez-vous : nous convenons ensemble de la remise pour vos élèves ou votre audience et de votre commission, puis nous vous les confirmons par écrit avant d'activer votre code."],
-  ["Comment suis-je payé ?", "Par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Le rythme des versements est précisé dans l'accord."],
+  ["Comment est fixée ma rémunération ?", "Vous gagnez un montant fixe en dinars sur chaque forfait (Starter, Pro ou Ultimate) acheté par les personnes que vous amenez, et ce à vie. Les montants sont confirmés par écrit lors du rendez-vous."],
+  ["Comment suis-je payé ?", "Chaque mois, par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Votre espace partenaire montre ce que vous avez gagné et ce qui vous a été versé."],
   ["Puis-je être en dehors du Canada ?", "Oui. Nos candidats se préparent depuis l'Algérie, le Maroc, la Tunisie, l'Afrique de l'Ouest, la France et le Canada."],
   ["Comment cela fonctionne-t-il pour une école ?", "Vos élèves reçoivent un accès groupé. Vous gérez vos enseignants et vos élèves, et un espace enseignant vous permettra de suivre la progression de chacun."],
 ];
@@ -223,7 +223,7 @@ export function Partenaires() {
                     <span className={lbl}>{t("Code souhaité")} *</span>
                     <input value={form.desiredCode} onChange={(e) => { setForm({ ...form, desiredCode: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) }); setError(""); }}
                       placeholder="SAMIRA10" className={`${inp} font-mono2 tracking-wider`} />
-                    <span className={`block mt-1.5 text-xs ${c.faint}`}>{t("4 à 15 lettres ou chiffres. Vos élèves le saisiront au paiement ; il est activé quand votre demande est acceptée.")}</span>
+                    <span className={`block mt-1.5 text-xs ${c.faint}`}>{t("4 à 15 lettres ou chiffres. Il forme votre lien de parrainage (tcfpasserelle.com/?ref=VOTRECODE), activé quand votre demande est acceptée.")}</span>
                   </label>
                   <div className="grid sm:grid-cols-2 gap-4">
                     <label><span className={lbl}>{t("Recevoir vos paiements par")}</span>{select("payoutMethod", PAYOUT_METHODS)}</label>

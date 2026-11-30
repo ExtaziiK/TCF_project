@@ -64,12 +64,13 @@ export function EspacePartenaire() {
   }
 
   const { partner: p, summary, sales, payouts, referrals, invites } = space;
-  // The referral link pre-applies the code (src/utils/referral.js); the second
-  // one is the page explaining how to type the code by hand.
+  // The referral link ties whoever signs up through it to this partner for
+  // good (src/utils/referral.js); the code itself only matters to a buyer when
+  // the partner gives a discount.
   const refUrl = p.code ? `${window.location.origin}/?ref=${encodeURIComponent(p.code)}` : null;
-  const howToUrl = p.code ? `${window.location.origin}/code-promo?code=${encodeURIComponent(p.code)}` : null;
-  const totals = summary.totals || [];
-  const salesCount = totals.reduce((n, b) => n + b.sales, 0);
+  const totals = summary.totals || { sales: 0, commission: 0, paid: 0, due: 0 };
+  const rates = p.commissions || {};
+  const dzd = (n) => money(n, "DZD");
 
   return (
     <PageShell eyebrow={t("Espace partenaire")} title={p.name} sub={`${t(KIND_TITLES[p.kind] || "Partenaire")} · ${t("partenaire depuis le")} ${date(p.since)}`}>
@@ -82,32 +83,35 @@ export function EspacePartenaire() {
 
       <div className="grid lg:grid-cols-3 gap-5 items-start">
         {p.code ? (
-          <Card className="p-6 lg:col-span-1 min-w-0">
-            <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Ticket size={14} /> {t("Votre code")}</p>
-            <div className="mt-3 flex items-center gap-2">
-              <span className="flex-1 min-w-0 text-center px-4 py-3 rounded-2xl border-2 border-dashed border-blue-600 bg-blue-600/5 font-mono2 font-extrabold text-2xl tracking-[0.2em] text-blue-600 truncate">{p.code}</span>
-              <button type="button" onClick={() => copy(p.code, "code")} aria-label={t("Copier le code")} className={`p-3 rounded-2xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "code" ? <Check size={18} className="text-emerald-600" /> : <Copy size={18} />}</button>
-            </div>
-            <p className={`mt-3 text-sm ${c.sub}`}>
-              {p.discountPct ? <>{t("Vos élèves obtiennent")} <strong className={c.text}>{p.discountPct} %</strong> {t("de réduction en le saisissant au paiement.")}</> : t("Vos élèves le saisissent au paiement.")}
-              {p.commissionPct != null && <> {t("Vous touchez")} <strong className={c.text}>{p.commissionPct} %</strong> {t("de chaque vente.")}</>}
-            </p>
-            <div className="mt-4">
-              <p className={`text-xs font-semibold mb-1.5 flex items-center gap-1.5 ${c.sub}`}><Link2 size={13} /> {t("Votre lien de parrainage")}</p>
-              <div className="flex items-center gap-2">
-                <span className="flex-1 min-w-0 truncate text-xs font-mono2 font-semibold px-3 py-2 rounded-xl border-2 border-blue-600/40 text-blue-600">{refUrl}</span>
-                <button type="button" onClick={() => copy(refUrl, "ref")} aria-label={t("Copier le lien")} className={`p-2 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "ref" ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}</button>
+          <div className="lg:col-span-1 min-w-0 space-y-5">
+            <Card className="p-6">
+              <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Link2 size={14} /> {t("Votre lien de parrainage")}</p>
+              <div className="mt-3 flex items-center gap-2">
+                <span className="flex-1 min-w-0 truncate text-sm font-mono2 font-semibold px-3 py-2.5 rounded-xl border-2 border-blue-600/40 text-blue-600">{refUrl}</span>
+                <button type="button" onClick={() => copy(refUrl, "ref")} aria-label={t("Copier le lien")} className={`p-2.5 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "ref" ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}</button>
               </div>
-              <p className={`mt-1.5 text-xs ${c.faint}`}>{t("Partagez-le dans vos posts, vidéos ou groupes : la réduction s'applique toute seule, et chaque personne qui l'ouvre est comptée pendant 60 jours.")}</p>
-            </div>
-            <div className="mt-3">
-              <p className={`text-xs font-semibold mb-1.5 ${c.sub}`}>{t("Page « comment utiliser mon code »")}</p>
-              <div className="flex items-center gap-2">
-                <span className={`flex-1 min-w-0 truncate text-xs font-mono2 px-3 py-2 rounded-xl border ${c.border} ${c.sub}`}>{howToUrl}</span>
-                <button type="button" onClick={() => copy(howToUrl, "link")} aria-label={t("Copier le lien")} className={`p-2 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "link" ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}</button>
-              </div>
-            </div>
-          </Card>
+              <p className={`mt-2 text-xs ${c.faint}`}>{t("Partagez-le avec vos élèves, vos amis ou votre audience : chaque personne qui crée son compte par ce lien vous est rattachée pour toujours, et chacun de ses achats vous rapporte.")}</p>
+              {p.discountPct ? (
+                <div className={`mt-4 pt-4 border-t ${c.border}`}>
+                  <p className={`text-xs font-semibold mb-1.5 flex items-center gap-1.5 ${c.sub}`}><Ticket size={13} /> {t("Votre code")}</p>
+                  <div className="flex items-center gap-2">
+                    <span className="flex-1 min-w-0 text-center px-3 py-2 rounded-xl border-2 border-dashed border-blue-600 bg-blue-600/5 font-mono2 font-extrabold text-lg tracking-[0.2em] text-blue-600 truncate">{p.code}</span>
+                    <button type="button" onClick={() => copy(p.code, "code")} aria-label={t("Copier le code")} className={`p-2.5 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "code" ? <Check size={16} className="text-emerald-600" /> : <Copy size={16} />}</button>
+                  </div>
+                  <p className={`mt-1.5 text-xs ${c.faint}`}>{t("Vos élèves obtiennent")} <strong className={c.text}>{p.discountPct} %</strong> {t("de réduction : il s'applique tout seul avec votre lien.")}</p>
+                </div>
+              ) : null}
+            </Card>
+            <Card className="p-6">
+              <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Wallet size={14} /> {t("Vos gains par forfait")}</p>
+              <dl className="mt-3 space-y-2.5 text-sm">
+                {["Starter", "Pro", "Ultimate"].map((k) => (
+                  <div key={k} className="flex justify-between gap-3"><dt className={c.sub}>{k}</dt><dd className={`font-display font-bold ${c.text}`}>{dzd(rates[k] ?? 0)}</dd></div>
+                ))}
+              </dl>
+              <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé chaque mois.")}</p>
+            </Card>
+          </div>
         ) : p.kind === "school" ? (
           <Card className="p-6 lg:col-span-1 min-w-0">
             <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><School size={14} /> {t("Votre accord")}</p>
@@ -119,54 +123,71 @@ export function EspacePartenaire() {
         ) : null}
 
         <div className={`${p.code || p.kind === "school" ? "lg:col-span-2" : "lg:col-span-3"} min-w-0 space-y-5`}>
-          {/* The link's funnel: who opened it, who signed up, who bought. */}
           {p.code && (
-            <div className="grid grid-cols-3 gap-3">
-              {[
-                [Link2, t("Visites via votre lien"), referrals?.visits ?? 0],
-                [Users, t("Inscriptions"), referrals?.signups ?? 0],
-                [TrendingUp, t("Ventes avec votre code"), salesCount],
-              ].map(([Icon, label, value]) => (
-                <Card key={label} className="p-4 min-w-0">
-                  <p className={`text-xs font-semibold flex items-center gap-1.5 ${c.faint}`}><Icon size={13} className="shrink-0" /> <span className="truncate">{label}</span></p>
-                  <p className={`mt-2 font-display font-extrabold text-2xl ${c.text}`}>{value}</p>
-                </Card>
-              ))}
-            </div>
-          )}
-          {p.code && (
-            totals.length === 0 ? (
-              <Card className="p-7 text-center">
-                <TrendingUp size={28} className="text-blue-600 mx-auto" />
-                <p className={`mt-3 font-display font-bold ${c.text}`}>{t("Aucune vente pour l'instant")}</p>
-                <p className={`mt-1 text-sm ${c.sub}`}>{t("Partagez votre code : chaque abonnement payé avec lui apparaîtra ici, avec votre commission.")}</p>
-              </Card>
-            ) : totals.map((b) => (
-              <div key={b.currency} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <>
+              {/* Who opened the link, who became a « filleul », who bought. */}
+              <div className="grid grid-cols-3 gap-3">
                 {[
-                  [TrendingUp, t("Ventes"), String(b.sales)],
-                  [Wallet, t("Commission gagnée"), money(b.commission, b.currency)],
-                  [Check, t("Déjà versée"), money(b.paid, b.currency)],
-                  [CalendarDays, t("Reste à percevoir"), money(b.due, b.currency)],
+                  [Link2, t("Visites via votre lien"), referrals?.visits ?? 0],
+                  [Users, t("Filleuls"), referrals?.signups ?? 0],
+                  [TrendingUp, t("Ventes"), totals.sales],
                 ].map(([Icon, label, value]) => (
                   <Card key={label} className="p-4 min-w-0">
-                    <p className={`text-xs font-semibold flex items-center gap-1.5 ${c.faint}`}><Icon size={13} /> {label}</p>
-                    <p className={`mt-2 font-display font-extrabold text-xl truncate ${c.text}`}>{value}</p>
+                    <p className={`text-xs font-semibold flex items-center gap-1.5 ${c.faint}`}><Icon size={13} className="shrink-0" /> <span className="truncate">{label}</span></p>
+                    <p className={`mt-2 font-display font-extrabold text-2xl ${c.text}`}>{value}</p>
                   </Card>
                 ))}
               </div>
-            ))
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  [Wallet, t("Gagné au total"), dzd(totals.commission), c.text],
+                  [Check, t("Déjà reçu"), dzd(totals.paid), c.text],
+                  [CalendarDays, t("À recevoir"), dzd(totals.due), totals.due > 0 ? "text-emerald-600" : c.text],
+                ].map(([Icon, label, value, tone]) => (
+                  <Card key={label} className="p-4 min-w-0">
+                    <p className={`text-xs font-semibold flex items-center gap-1.5 ${c.faint}`}><Icon size={13} className="shrink-0" /> <span className="truncate">{label}</span></p>
+                    <p className={`mt-2 font-display font-extrabold text-xl truncate ${tone}`}>{value}</p>
+                  </Card>
+                ))}
+              </div>
+            </>
+          )}
+
+          {p.code && totals.sales === 0 && (
+            <Card className="p-7 text-center">
+              <TrendingUp size={28} className="text-blue-600 mx-auto" />
+              <p className={`mt-3 font-display font-bold ${c.text}`}>{t("Aucune vente pour l'instant")}</p>
+              <p className={`mt-1 text-sm ${c.sub}`}>{t("Partagez votre lien : chaque forfait acheté par vos filleuls apparaîtra ici, avec ce qu'il vous rapporte.")}</p>
+            </Card>
+          )}
+
+          {p.code && totals.sales > 0 && (
+            <Card className="p-6">
+              <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${c.faint}`}>{t("Par forfait")}</p>
+              <div className="divide-y divide-slate-500/10">
+                {(summary.byPlan || []).map((b) => (
+                  <div key={b.plan} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <span className={`font-semibold ${c.text}`}>{b.plan}</span>
+                    <span className={c.sub}>{b.sales} × {dzd(rates[b.plan] ?? 0)}</span>
+                    <span className={`font-semibold ${b.commission ? "text-emerald-600" : c.faint}`}>{dzd(b.commission)}</span>
+                  </div>
+                ))}
+              </div>
+            </Card>
           )}
 
           {p.code && summary.months?.length > 0 && (
             <Card className="p-6">
-              <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${c.faint}`}>{t("Par mois")}</p>
+              <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${c.faint}`}>{t("Relevé mensuel")}</p>
               <div className="divide-y divide-slate-500/10">
                 {summary.months.map((m) => (
-                  <div key={`${m.month}|${m.currency}`} className="flex items-center justify-between gap-3 py-2 text-sm">
-                    <span className={`capitalize ${c.text}`}>{month(m.month)}</span>
+                  <div key={m.month} className="flex items-center gap-3 py-2 text-sm flex-wrap">
+                    <span className={`flex-1 min-w-[8rem] capitalize ${c.text}`}>{month(m.month)}</span>
                     <span className={c.sub}>{m.sales} {t(m.sales > 1 ? "ventes" : "vente")}</span>
-                    <span className={`font-semibold ${c.text}`}>{money(m.commission, m.currency)}</span>
+                    <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
+                    {m.settled
+                      ? <Pill tone="green">{t("Payé le")} {date(m.paidAt)}</Pill>
+                      : m.commission > 0 ? <Pill tone="amber">{t("À recevoir")}</Pill> : null}
                   </div>
                 ))}
               </div>
@@ -175,15 +196,15 @@ export function EspacePartenaire() {
 
           {sales?.length > 0 && (
             <Card className="p-6">
-              <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${c.faint}`}>{t("Dernières ventes")}</p>
+              <p className={`text-xs font-bold uppercase tracking-widest mb-3 ${c.faint}`}>{t("Vos ventes")}</p>
               <div className="divide-y divide-slate-500/10">
-                {sales.slice(0, 20).map((s, i) => (
+                {sales.slice(0, 50).map((s, i) => (
                   <div key={i} className="flex items-center gap-3 py-2 text-sm flex-wrap">
                     <span className={`w-28 shrink-0 ${c.sub}`}>{date(s.occurred_at)}</span>
-                    <span className={`flex-1 min-w-0 truncate ${c.text}`}>{s.plan || t("Abonnement")}</span>
+                    <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || t("Un filleul")}</span>
+                    <span className={c.sub}>{s.plan_key || s.plan || t("Abonnement")}</span>
                     <Pill tone="slate">{t(SOURCE_LABELS[s.source] || s.source)}</Pill>
-                    <span className={c.sub}>{money(s.amount, s.currency)}</span>
-                    <span className="font-semibold text-emerald-600">+{money(s.commission, s.currency)}</span>
+                    <span className="w-24 text-right font-semibold text-emerald-600">+{dzd(s.commission)}</span>
                   </div>
                 ))}
               </div>
@@ -197,7 +218,7 @@ export function EspacePartenaire() {
                 {payouts.map((x, i) => (
                   <div key={i} className="flex items-center gap-3 py-2 text-sm flex-wrap">
                     <span className={`w-28 shrink-0 ${c.sub}`}>{date(x.paid_at)}</span>
-                    <span className={`flex-1 min-w-0 truncate ${c.sub}`}>{t(METHOD_LABELS[x.method] || "")}{x.note ? ` · ${x.note}` : ""}</span>
+                    <span className={`flex-1 min-w-0 truncate ${c.sub}`}>{x.period ? <span className="capitalize">{month(x.period)}</span> : null}{x.period && x.method ? " · " : ""}{t(METHOD_LABELS[x.method] || "")}{x.note ? ` · ${x.note}` : ""}</span>
                     <span className={`font-semibold ${c.text}`}>{money(x.amount, x.currency)}</span>
                   </div>
                 ))}

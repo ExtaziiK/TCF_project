@@ -4,14 +4,14 @@ import { HttpError } from "../groq.js";
 import { audit } from "./users.js";
 import { createStripePromo } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
-import { acceptedEmail, declinedEmail, salesSummary } from "../partners.js";
+import { acceptedEmail, declinedEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS } from "../partners.js";
 
 // Partner programme, admin side (Administration → Partenaires):
 //   GET  /api/admin/partners                                   → { partners: [...] } with sales totals
-//   POST { action: "activate", applicationId, discountPct?, commissionPct?, seats?, accessUntil?, message, sendEmail }
+//   POST { action: "activate", applicationId, discountPct?, commissions?, seats?, accessUntil?, message, sendEmail }
 //   POST { action: "decline", applicationId, message, sendEmail }
-//   POST { action: "payout", partnerId, amount, currency, method?, note? }
-//   POST { action: "update", partnerId, commissionPct?, seats?, accessUntil?, status? }
+//   POST { action: "payout", partnerId, amount, currency?, method?, note?, period? }   (period YYYY-MM = « mois payé »)
+//   POST { action: "update", partnerId, commissions?, seats?, accessUntil?, status? }
 //
 // Activating is what turns an application into a partner: for a teacher or a
 // creator, their chosen code becomes a live Stripe promotion code at the agreed
@@ -38,6 +38,17 @@ const intOrNull = (v) => {
   if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, "Nombre de places invalide.");
   return n;
 };
+// {"Starter":300,"Pro":800,"Ultimate":1800}: whole dinars, one per plan.
+const commissionsOf = (v) => {
+  const out = {};
+  for (const k of PLAN_KEYS) {
+    const raw = v?.[k];
+    const n = raw === "" || raw == null ? DEFAULT_COMMISSIONS[k] : Number(raw);
+    if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, `Commission ${k} invalide (en dinars, nombre entier).`);
+    out[k] = n;
+  }
+  return out;
+};
 const dateOrNull = (v) => {
   if (!v) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw new HttpError(400, "Date de fin invalide.");
@@ -58,8 +69,8 @@ async function sendTo(to, { subject, html }) {
 async function list(res) {
   const [{ data: partners, error }, { data: sales }, { data: payouts }, { data: referrals }] = await Promise.all([
     admin.from("partners").select("*").order("created_at", { ascending: false }),
-    admin.from("partner_sales").select("partner_id, occurred_at, amount, currency, commission"),
-    admin.from("partner_payouts").select("partner_id, paid_at, amount, currency, method, note").order("paid_at", { ascending: false }),
+    admin.from("partner_sales").select("partner_id, occurred_at, plan, plan_key, buyer_label, commission").order("occurred_at", { ascending: false }),
+    admin.from("partner_payouts").select("partner_id, paid_at, amount, currency, method, note, period").order("paid_at", { ascending: false }),
     // Empty when 20261130_partner_referrals.sql is not applied yet.
     admin.from("partner_referrals").select("partner_id, kind"),
   ]);
@@ -70,6 +81,8 @@ async function list(res) {
     const refs = (referrals || []).filter((r) => r.partner_id === p.id);
     return {
       ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid,
+      commissions: { ...DEFAULT_COMMISSIONS, ...(p.commissions || {}) },
+      sales: mine.slice(0, 30).map(({ partner_id: _p, ...s }) => s), // eslint-disable-line no-unused-vars
       referrals: { visits: refs.filter((r) => r.kind === "visit").length, signups: refs.filter((r) => r.kind === "signup").length },
     };
   });
@@ -83,15 +96,17 @@ async function activate(req, res, actor) {
   const { data: existing } = await admin.from("partners").select("id").eq("application_id", app.id).maybeSingle();
   if (existing) throw new HttpError(409, "Cette demande a déjà un espace partenaire.");
 
+  // Teachers and creators: their code is their referral link (?ref=CODE). A
+  // discount for their students is optional; only then does the code become a
+  // Stripe promotion code. Their commission is a fixed amount per plan.
   const withCode = CODE_KINDS.includes(app.kind) && !!app.desired_code;
   const discountPct = withCode ? pctOrNull(b.discountPct, { min: 1 }) : null;
-  const commissionPct = withCode ? pctOrNull(b.commissionPct) : null;
-  if (withCode && !discountPct) throw new HttpError(400, "Indiquez la remise du code (en %).");
+  const commissions = commissionsOf(b.commissions);
   const seats = SCHOOL_KINDS.includes(app.kind) ? intOrNull(b.seats) : null;
   const accessUntil = SCHOOL_KINDS.includes(app.kind) ? dateOrNull(b.accessUntil) : null;
 
   // The Stripe code first: if Stripe refuses it, nothing else has changed.
-  if (withCode && !app.code_created_at) {
+  if (withCode && discountPct && !app.code_created_at) {
     await createStripePromo({ code: app.desired_code, pct: discountPct });
     await audit(actor, "create-promo", app.desired_code, { percent_off: discountPct, partner: app.id });
   }
@@ -103,7 +118,7 @@ async function activate(req, res, actor) {
     email: String(app.email).trim().toLowerCase(),
     code: withCode ? app.desired_code : null,
     discount_pct: discountPct,
-    commission_pct: commissionPct,
+    commissions,
     seats,
     access_until: accessUntil,
     created_by: actor.id,
@@ -112,9 +127,9 @@ async function activate(req, res, actor) {
 
   await admin.from("partner_applications").update({
     status: "accepted",
-    ...(withCode && !app.code_created_at ? { code_created_at: new Date().toISOString() } : {}),
+    ...(withCode && discountPct && !app.code_created_at ? { code_created_at: new Date().toISOString() } : {}),
   }).eq("id", app.id);
-  await audit(actor, "partner-activate", partner.email, { partner: partner.id, kind: partner.kind, code: partner.code, discount_pct: discountPct, commission_pct: commissionPct, seats, access_until: accessUntil });
+  await audit(actor, "partner-activate", partner.email, { partner: partner.id, kind: partner.kind, code: partner.code, discount_pct: discountPct, commissions, seats, access_until: accessUntil });
 
   const message = String(b.message || "").trim().slice(0, 4000);
   const emailed = b.sendEmail ? await sendTo(partner.email, acceptedEmail({ app, partner, message })) : false;
@@ -136,26 +151,30 @@ async function payout(req, res, actor) {
   const b = req.body || {};
   const amount = Number(b.amount);
   if (!(amount > 0)) throw new HttpError(400, "Montant invalide.");
-  const currency = String(b.currency || "").toUpperCase();
+  const currency = String(b.currency || "DZD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new HttpError(400, "Devise invalide.");
+  const period = b.period ? String(b.period) : null;
+  if (period && !/^d{4}-d{2}$/.test(period)) throw new HttpError(400, "Mois invalide.");
   const row = {
     partner_id: String(b.partnerId || ""),
     amount: Math.round(amount * 100) / 100,
     currency,
     method: PAYOUT_METHODS.includes(b.method) ? b.method : null,
     note: b.note ? String(b.note).trim().slice(0, 500) : null,
+    period,
     created_by: actor.id,
   };
   const { error } = await admin.from("partner_payouts").insert(row);
+  if (error?.code === "23505") throw new HttpError(409, "Ce mois est déjà marqué comme payé.");
   if (error) throw new HttpError(502, error.message);
-  await audit(actor, "partner-payout", row.partner_id, { amount: row.amount, currency, method: row.method });
+  await audit(actor, "partner-payout", row.partner_id, { amount: row.amount, currency, method: row.method, period });
   return res.status(200).json({ ok: true });
 }
 
 async function update(req, res, actor) {
   const b = req.body || {};
   const patch = {};
-  if ("commissionPct" in b) patch.commission_pct = pctOrNull(b.commissionPct);
+  if ("commissions" in b) patch.commissions = commissionsOf(b.commissions);
   if ("seats" in b) patch.seats = intOrNull(b.seats);
   if ("accessUntil" in b) patch.access_until = dateOrNull(b.accessUntil);
   if ("status" in b) {

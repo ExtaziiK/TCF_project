@@ -1,70 +1,120 @@
-// Partner space (api/_lib/partners.js): commission maths, totals per currency,
-// crediting a sale to the right partner exactly once, and the emails.
+// Partner space (api/_lib/partners.js): the fixed commission per plan, who a
+// purchase is credited to (and who it never is), the monthly statement, and
+// the emails.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { commissionFor, salesSummary, recordPartnerSale, receivedEmail, acceptedEmail, declinedEmail } from "../api/_lib/partners.js";
+import {
+  planKey, commissionForPlan, buyerLabel, salesSummary, creditPurchase,
+  receivedEmail, acceptedEmail, declinedEmail, DEFAULT_COMMISSIONS,
+} from "../api/_lib/partners.js";
 
-test("commission is the agreed share of the amount paid, rounded to the cent", () => {
-  assert.equal(commissionFor(29.99, 20), 6);
-  assert.equal(commissionFor(2600, 15), 390);
-  assert.equal(commissionFor(10, null), 0);
+test("plan names, old and new, map to the three passes", () => {
+  assert.equal(planKey("Starter"), "Starter");
+  assert.equal(planKey("Visa"), "Starter");
+  assert.equal(planKey("Première classe"), "Pro");
+  assert.equal(planKey("VIP"), "Ultimate");
+  assert.equal(planKey("Passeport"), null);
+  assert.equal(planKey(null), null);
 });
 
-test("totals stay per currency and subtract what was already paid", () => {
+test("the commission is the partner's fixed amount for the plan, else the default", () => {
+  assert.deepEqual(DEFAULT_COMMISSIONS, { Starter: 300, Pro: 800, Ultimate: 1800 });
+  assert.equal(commissionForPlan({}, "Pro"), 800);
+  assert.equal(commissionForPlan({ commissions: { Starter: 300, Pro: 900, Ultimate: 2000 } }, "VIP"), 2000);
+  assert.equal(commissionForPlan({ commissions: { Pro: 0 } }, "Pro"), 0);
+  assert.equal(commissionForPlan({}, "Passeport"), 0);
+});
+
+test("the partner sees a buyer as first name and initial only", () => {
+  assert.equal(buyerLabel({ user_metadata: { display_name: "imen benali" } }), "Imen B.");
+  assert.equal(buyerLabel({ user_metadata: { name: "Sousi" } }), "Sousi");
+  assert.equal(buyerLabel({ user_metadata: { full_name: "Doudi Ait Ahmed" } }), "Doudi A.");
+  assert.equal(buyerLabel({ user_metadata: {} }), null);
+});
+
+test("the monthly statement adds up per plan and per month, and knows what was paid", () => {
   const sales = [
-    { occurred_at: "2026-11-02T10:00:00Z", amount: 30, currency: "USD", commission: 6 },
-    { occurred_at: "2026-11-20T10:00:00Z", amount: 30, currency: "USD", commission: 6 },
-    { occurred_at: "2026-10-15T10:00:00Z", amount: 2600, currency: "DZD", commission: 520 },
+    { occurred_at: "2026-11-03T10:00:00Z", plan_key: "Starter", commission: 300 },
+    { occurred_at: "2026-11-12T10:00:00Z", plan_key: "Pro", commission: 800 },
+    { occurred_at: "2026-11-20T10:00:00Z", plan_key: "Ultimate", commission: 1800 },
+    { occurred_at: "2026-10-15T10:00:00Z", plan: "Première classe", commission: 800 },
   ];
-  const { totals, months } = salesSummary(sales, [{ amount: 5, currency: "USD" }]);
-  const usd = totals.find((t) => t.currency === "USD");
-  const dzd = totals.find((t) => t.currency === "DZD");
-  assert.deepEqual(usd, { currency: "USD", sales: 2, revenue: 60, commission: 12, paid: 5, due: 7 });
-  assert.deepEqual(dzd, { currency: "DZD", sales: 1, revenue: 2600, commission: 520, paid: 0, due: 520 });
-  assert.deepEqual(months.map((m) => `${m.month} ${m.currency} ${m.sales}`), ["2026-11 USD 2", "2026-10 DZD 1"]);
+  const payouts = [{ amount: 800, currency: "DZD", period: "2026-10", paid_at: "2026-11-01T09:00:00Z" }];
+  const { totals, byPlan, months } = salesSummary(sales, payouts);
+  assert.deepEqual(totals, { sales: 4, commission: 3700, paid: 800, due: 2900, currency: "DZD" });
+  assert.deepEqual(byPlan.map((b) => `${b.plan} ${b.sales} ${b.commission}`), ["Starter 1 300", "Pro 2 1600", "Ultimate 1 1800"]);
+  assert.deepEqual(months.map((m) => `${m.month} ${m.sales} ${m.commission} ${m.settled ? "payé" : `dû ${m.due}`}`), ["2026-11 3 2900 dû 2900", "2026-10 1 800 payé"]);
 });
 
-// A tiny stand-in for the Supabase client: just the calls recordPartnerSale makes.
-function fakeAdmin({ partners, sales = [] }) {
+// An in-memory stand-in for the Supabase client: just the calls creditPurchase makes.
+function fakeAdmin({ partners = [], referrals = [], users = {} }) {
+  const db = { partners, partner_referrals: referrals, partner_sales: [] };
   return {
-    sales,
+    db,
+    auth: { admin: { getUserById: async (id) => ({ data: { user: users[id] || null } }) } },
     from(table) {
-      const q = { table, filters: {} };
-      return {
-        select() { return this; },
-        eq(k, v) { q.filters[k] = v; return this; },
-        async maybeSingle() { return { data: partners.find((p) => p.code === q.filters.code) || null }; },
+      const filters = {};
+      const rows = () => db[table].filter((r) => Object.entries(filters).every(([k, v]) => r[k] === v));
+      const q = {
+        select() { return q; },
+        eq(k, v) { filters[k] = v; return q; },
+        async maybeSingle() { return { data: rows()[0] || null }; },
         insert(row) {
-          return {
-            select: () => ({
-              single: async () => {
-                if (sales.some((s) => s.external_id === row.external_id)) return { data: null, error: { code: "23505" } };
-                sales.push(row);
-                return { data: row, error: null };
-              },
-            }),
-          };
+          const clash =
+            (table === "partner_sales" && db.partner_sales.some((s) => s.external_id === row.external_id)) ||
+            (table === "partner_referrals" && row.kind === "signup" && db.partner_referrals.some((r) => r.kind === "signup" && r.user_id === row.user_id));
+          if (!clash) db[table].push(row);
+          const result = { data: clash ? null : row, error: clash ? { code: "23505" } : null };
+          return Object.assign(Promise.resolve(result), { select: () => ({ single: async () => result }) });
         },
       };
+      return q;
     },
   };
 }
 
-test("a sale is credited to the code's partner once, at its commission rate", async () => {
-  const admin = fakeAdmin({ partners: [{ id: "p1", code: "SAMIRA10", commission_pct: 20 }] });
-  const sale = { code: "samira10", source: "stripe", externalId: "stripe:cs_1", amount: 29.99, currency: "usd", plan: "Pro" };
-  const row = await recordPartnerSale(admin, sale);
-  assert.equal(row.partner_id, "p1");
-  assert.equal(row.currency, "USD");
-  assert.equal(row.commission, 6);
-  assert.equal(await recordPartnerSale(admin, sale), null, "a redelivered webhook adds nothing");
-  assert.equal(admin.sales.length, 1);
+const ABIR = { id: "p-abir", user_id: "u-abir", status: "active", code: "ABIR", commissions: { Starter: 300, Pro: 800, Ultimate: 1800 } };
+const FRIENDS = {
+  "u-imen": { user_metadata: { display_name: "Imen Benali" } },
+  "u-sousi": { user_metadata: { display_name: "Sousi Kaci" } },
+  "u-doudi": { user_metadata: { display_name: "Doudi Ait" } },
+};
+
+test("Abir earns her fixed amount on each friend's purchase, card or dinars, forever", async () => {
+  const admin = fakeAdmin({
+    partners: [ABIR],
+    referrals: ["u-imen", "u-sousi", "u-doudi"].map((u) => ({ partner_id: "p-abir", kind: "signup", user_id: u })),
+    users: FRIENDS,
+  });
+  await creditPurchase(admin, { buyerUserId: "u-imen", source: "stripe", externalId: "stripe:1", amount: 9.99, currency: "usd", plan: "Starter" });
+  await creditPurchase(admin, { buyerUserId: "u-sousi", source: "dzd", externalId: "dzd:2", amount: 4000, currency: "DZD", plan: "Pro" });
+  await creditPurchase(admin, { buyerUserId: "u-doudi", source: "dzd", externalId: "dzd:3", amount: 9900, currency: "DZD", plan: "Ultimate" });
+  await creditPurchase(admin, { buyerUserId: "u-imen", source: "dzd", externalId: "dzd:4", amount: 4000, currency: "DZD", plan: "Pro" }); // a renewal, months later
+  assert.deepEqual(admin.db.partner_sales.map((s) => `${s.buyer_label} ${s.plan_key} ${s.commission} ${s.commission_currency}`),
+    ["Imen B. Starter 300 DZD", "Sousi K. Pro 800 DZD", "Doudi A. Ultimate 1800 DZD", "Imen B. Pro 800 DZD"]);
+  assert.equal(await creditPurchase(admin, { buyerUserId: "u-imen", source: "dzd", externalId: "dzd:4", amount: 4000, currency: "DZD", plan: "Pro" }), null, "a double approval adds nothing");
+  assert.equal(admin.db.partner_sales.length, 4);
 });
 
-test("a code that belongs to no partner credits nothing", async () => {
-  const admin = fakeAdmin({ partners: [] });
-  assert.equal(await recordPartnerSale(admin, { code: "TCF50", source: "dzd", externalId: "dzd:1", amount: 2600, currency: "DZD" }), null);
-  assert.equal(admin.sales.length, 0);
+test("a partner's code at checkout ties a buyer who had no partner yet", async () => {
+  const admin = fakeAdmin({ partners: [ABIR], users: FRIENDS });
+  const sale = await creditPurchase(admin, { buyerUserId: "u-imen", codes: ["abir"], source: "stripe", externalId: "stripe:9", amount: 9.99, currency: "usd", plan: "Pro" });
+  assert.equal(sale.commission, 800);
+  assert.deepEqual(admin.db.partner_referrals.map((r) => `${r.user_id} ${r.source}`), ["u-imen code"]);
+});
+
+test("never credited: the partner's own purchase, a paused partner, a buyer who belongs to someone else, no partner at all", async () => {
+  const OTHER = { id: "p-other", user_id: "u-other", status: "active", code: "OTHER", commissions: {} };
+  const admin = fakeAdmin({
+    partners: [ABIR, OTHER, { ...ABIR, id: "p-paused", code: "PAUSED", status: "paused" }],
+    referrals: [{ partner_id: "p-other", kind: "signup", user_id: "u-sousi" }, { partner_id: "p-paused", kind: "signup", user_id: "u-doudi" }],
+    users: FRIENDS,
+  });
+  assert.equal(await creditPurchase(admin, { buyerUserId: "u-abir", codes: ["ABIR"], source: "dzd", externalId: "dzd:a", amount: 4000, currency: "DZD", plan: "Pro" }), null, "own purchase");
+  assert.equal(await creditPurchase(admin, { buyerUserId: "u-doudi", source: "dzd", externalId: "dzd:b", amount: 4000, currency: "DZD", plan: "Pro" }), null, "paused partner");
+  const other = await creditPurchase(admin, { buyerUserId: "u-sousi", codes: ["ABIR"], source: "dzd", externalId: "dzd:c", amount: 4000, currency: "DZD", plan: "Pro" });
+  assert.equal(other.partner_id, "p-other", "first partner wins, even if another partner's code is typed");
+  assert.equal(await creditPurchase(admin, { buyerUserId: "u-imen", source: "dzd", externalId: "dzd:d", amount: 4000, currency: "DZD", plan: "Pro" }), null, "no partner");
 });
 
 test("emails: French by default, English when applied in English, code and space link included", () => {
@@ -87,7 +137,8 @@ test("the welcome email carries the partner's referral link", async () => {
   assert.equal(referralUrl("SAMIRA10"), "https://www.tcfpasserelle.com/?ref=SAMIRA10");
   const { html } = acceptedEmail({ app: { lang: "fr" }, partner: { name: "Samira", email: "s@x.dz", code: "SAMIRA10", discount_pct: 10 }, message: "Bienvenue." });
   assert.match(html, /\?ref=SAMIRA10/);
-  assert.match(html, /la réduction s&#39;applique toute seule/); // apostrophe HTML-escaped
+  assert.match(html, /300 DA/); // the earnings per plan
+  assert.match(html, /rattachée pour toujours/);
 });
 
 test("an invitation links to our own password page, never to Supabase's verify URL", async () => {

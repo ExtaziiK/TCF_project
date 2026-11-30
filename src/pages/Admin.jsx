@@ -2847,12 +2847,16 @@ function PartnerApplications({ onCount }) {
 }
 
 // « Activer l'espace partenaire »: the agreed terms, then the welcome email.
+// Teachers and creators earn a fixed amount in dinars per plan on every
+// purchase of the accounts they bring (prefilled with the defaults); a discount
+// for their students is optional — only then is their code created in Stripe.
+const PLAN_COMMISSIONS = { Starter: 300, Pro: 800, Ultimate: 1800 }; // = DEFAULT_COMMISSIONS in api/_lib/partners.js
 function ActivatePanel({ app, onDone, onCancel }) {
   const { c, notify } = useApp();
   const withCode = ["teacher", "creator"].includes(app.kind) && !!app.desired_code;
   const school = app.kind === "school";
-  const [discount, setDiscount] = useState("10");
-  const [commission, setCommission] = useState("");
+  const [discount, setDiscount] = useState("");
+  const [rates, setRates] = useState({ ...PLAN_COMMISSIONS });
   const [seats, setSeats] = useState("");
   const [until, setUntil] = useState("");
   const [message, setMessage] = useState(PARTNER_MESSAGES[app.lang === "en" ? "en" : "fr"].accepted);
@@ -2860,14 +2864,15 @@ function ActivatePanel({ app, onDone, onCancel }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inp = `w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-blue-600 ${c.inputCls}`;
+  const withDiscount = withCode && discount !== "" && Number(discount) > 0;
 
   const go = async () => {
-    if (withCode && !(Number(discount) >= 1 && Number(discount) <= 100)) return setError("Indiquez la remise du code, entre 1 et 100 %.");
-    if (withCode && commission === "") return setError("Indiquez la commission convenue (0 si aucune).");
+    if (withDiscount && !(Number(discount) >= 1 && Number(discount) <= 100)) return setError("La remise doit être entre 1 et 100 %, ou vide.");
+    if (withCode && Object.values(rates).some((v) => v === "" || !Number.isInteger(Number(v)) || Number(v) < 0)) return setError("Indiquez chaque commission en dinars (nombre entier, 0 si aucune).");
     setBusy(true);
     const r = await activatePartner({
       applicationId: app.id,
-      ...(withCode ? { discountPct: Number(discount), commissionPct: Number(commission) } : {}),
+      ...(withCode ? { discountPct: withDiscount ? Number(discount) : null, commissions: Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, Number(v)])) } : {}),
       ...(school ? { seats: seats === "" ? null : Number(seats), accessUntil: until || null } : {}),
       message, sendEmail,
     });
@@ -2881,13 +2886,24 @@ function ActivatePanel({ app, onDone, onCancel }) {
     <div className={`mt-3 p-4 rounded-2xl border-2 border-blue-600/40 space-y-3`}>
       <p className={`text-sm font-semibold ${c.text}`}>Activer l'espace partenaire</p>
       {withCode && (
-        <div className="grid sm:grid-cols-3 gap-3">
-          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Code</span><span className="block px-3 py-2 font-mono2 font-bold tracking-wider">{app.desired_code}{app.code_created_at ? " (déjà créé)" : ""}</span></label>
-          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise pour les élèves (%)</span><input type="number" min={1} max={100} value={discount} onChange={(e) => setDiscount(e.target.value)} className={inp} disabled={!!app.code_created_at} /></label>
-          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Commission du partenaire (%)</span><input type="number" min={0} max={100} value={commission} onChange={(e) => setCommission(e.target.value)} placeholder="ex. 20" className={inp} /></label>
-        </div>
+        <>
+          <p className={`text-xs ${c.sub}`}>Lien de parrainage : <span className="font-mono2 font-bold">…/?ref={app.desired_code}</span>. Chaque personne qui crée son compte par ce lien est rattachée au partenaire pour toujours.</p>
+          <div>
+            <p className={`text-xs font-semibold mb-1.5 ${c.sub}`}>Commission par forfait (DA, sur chaque achat de ses filleuls)</p>
+            <div className="grid grid-cols-3 gap-3">
+              {Object.keys(PLAN_COMMISSIONS).map((k) => (
+                <label key={k} className="text-xs"><span className={`block mb-1 ${c.faint}`}>{k}</span>
+                  <input type="number" min={0} step={50} value={rates[k]} onChange={(e) => setRates((r) => ({ ...r, [k]: e.target.value }))} className={inp} />
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="text-xs block"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise pour ses filleuls (%) — facultatif</span>
+            <input type="number" min={1} max={100} value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="Vide = pas de remise" className={inp} disabled={!!app.code_created_at} />
+          </label>
+          {app.code_created_at && <p className={`text-xs ${c.faint}`}>Le code existe déjà dans Stripe : sa remise ne change pas ici (Tarifs → Promos).</p>}
+        </>
       )}
-      {withCode && app.code_created_at && <p className={`text-xs ${c.faint}`}>Le code existe déjà dans Stripe : sa remise ne change pas ici (Tarifs → Promos).</p>}
       {school && (
         <div className="grid sm:grid-cols-2 gap-3">
           <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Places élèves</span><input type="number" min={0} value={seats} onChange={(e) => setSeats(e.target.value)} placeholder="ex. 40" className={inp} /></label>
@@ -2901,12 +2917,12 @@ function ActivatePanel({ app, onDone, onCancel }) {
       {sendEmail && (
         <>
           <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} maxLength={4000} className={inp} />
-          <p className={`text-xs ${c.faint}`}>L'email ajoute ensuite {withCode ? "le code et sa remise, " : ""}la marche à suivre pour se connecter avec {app.email}, et le bouton « Ouvrir mon espace partenaire ».</p>
+          <p className={`text-xs ${c.faint}`}>L'email ajoute ensuite {withCode ? "son lien de parrainage, ses gains par forfait, " : ""}la marche à suivre pour se connecter avec {app.email}, et le bouton « Ouvrir mon espace partenaire ».</p>
         </>
       )}
       {error && <p className="text-sm text-rose-600">{error}</p>}
       <div className="flex gap-2">
-        <Btn small icon={BadgeCheck} disabled={busy} onClick={go}>{busy ? "Activation…" : withCode && !app.code_created_at ? "Créer le code et activer" : "Activer"}</Btn>
+        <Btn small icon={BadgeCheck} disabled={busy} onClick={go}>{busy ? "Activation…" : withDiscount && !app.code_created_at ? "Créer le code et activer" : "Activer"}</Btn>
         <Btn small variant="ghost" onClick={onCancel}>Annuler</Btn>
       </div>
     </div>
@@ -2940,11 +2956,20 @@ function DeclinePanel({ app, onDone, onCancel }) {
   );
 }
 
+// « Partenaires actifs »: per partner, their rates, what they earned, what was
+// paid and what is still owed — and the monthly statement the owner settles at
+// the end of each month (« Marquer comme payé » records a payout for that
+// month, which the partner sees as « Payé le … »). All amounts in dinars.
+const monthLabel = (ym) => new Date(`${ym}-01T12:00:00`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+
 function ActivePartners() {
   const { c, notify } = useApp();
   const [partners, setPartners] = useState(null);
   const [error, setError] = useState(null);
-  const [pay, setPay] = useState(null); // { id, amount, currency, method, note }
+  const [open, setOpen] = useState(null); // partner id whose sales are shown
+  const [settle, setSettle] = useState(null); // { id, month, amount, method, note }
+  const [pay, setPay] = useState(null); // free payout: { id, amount, method, note }
+  const [rates, setRates] = useState(null); // { id, Starter, Pro, Ultimate }
 
   const load = () => listPartners().then((r) => {
     if (r.ok) { setPartners(r.data.partners); setError(null); }
@@ -2952,14 +2977,20 @@ function ActivePartners() {
   });
   useEffect(() => { load(); }, []);
 
+  const saveSettle = async () => {
+    const r = await recordPartnerPayout({ partnerId: settle.id, amount: Number(settle.amount), currency: "DZD", period: settle.month, method: settle.method || null, note: settle.note || null });
+    notify(r.ok ? `${monthLabel(settle.month)} marqué comme payé.` : r.error || "Enregistrement refusé.");
+    if (r.ok) { setSettle(null); load(); }
+  };
   const savePayout = async () => {
-    const r = await recordPartnerPayout({ partnerId: pay.id, amount: Number(pay.amount), currency: pay.currency, method: pay.method || null, note: pay.note || null });
+    const r = await recordPartnerPayout({ partnerId: pay.id, amount: Number(pay.amount), currency: "DZD", method: pay.method || null, note: pay.note || null });
     notify(r.ok ? "Versement enregistré." : r.error || "Enregistrement refusé.");
     if (r.ok) { setPay(null); load(); }
   };
   const patch = async (partnerId, body, msg) => {
     const r = await updatePartner({ partnerId, ...body });
     notify(r.ok ? msg : r.error || "Modification refusée.");
+    if (r.ok) setRates(null);
     load();
   };
 
@@ -2967,6 +2998,15 @@ function ActivePartners() {
     return <UnavailableCard>L'espace partenaire nécessite les tables <span className="font-mono2">partners</span>, <span className="font-mono2">partner_sales</span> et <span className="font-mono2">partner_payouts</span> — appliquez la migration <span className="font-mono2">20261122_partners.sql</span> dans Supabase (SQL Editor).</UnavailableCard>;
   }
   const inp = `px-3 py-2 rounded-xl border text-sm outline-none focus:border-blue-600 ${c.inputCls}`;
+  const dzd = (n) => partnerMoney(n, "DZD");
+  const chip = `px-3 py-1.5 rounded-full text-xs font-semibold border ${c.border} ${c.sub} ${c.hoverSoft} inline-flex items-center gap-1`;
+  const methodSelect = (value, onChange) => (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={inp}>
+      <option value="">—</option>
+      {Object.entries(PAYOUT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+    </select>
+  );
+  const owedTotal = (partners || []).reduce((n, p) => n + Math.max(0, p.summary?.totals?.due || 0), 0);
 
   return (
     <Card className="p-6">
@@ -2978,9 +3018,12 @@ function ActivePartners() {
         <EmptyState icon={Handshake} title="Aucun partenaire actif." sub="Activez un espace depuis une demande, dans « Demandes »." />
       ) : (
         <div className="space-y-3">
+          <p className={`text-sm ${c.sub}`}>Total à payer à tous les partenaires : <strong className={owedTotal > 0 ? "text-amber-600" : c.text}>{dzd(owedTotal)}</strong></p>
           {partners.map((p) => {
             const K = PARTNER_KINDS[p.kind] || PARTNER_KINDS.other;
-            const totals = p.summary?.totals || [];
+            const tot = p.summary?.totals || { sales: 0, commission: 0, paid: 0, due: 0 };
+            const months = p.summary?.months || [];
+            const r = p.commissions || {};
             return (
               <div key={p.id} className={`p-4 rounded-2xl border ${c.border}`}>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -2990,67 +3033,111 @@ function ActivePartners() {
                   <span className={`text-xs ${c.faint}`}>{p.email} · {p.linked ? "compte relié" : "pas encore connecté"}</span>
                   {p.code && <span className="ml-auto font-mono2 font-bold text-sm tracking-wider">{p.code}{p.discount_pct ? ` · -${Number(p.discount_pct)} %` : ""}</span>}
                 </div>
-                <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
-                  {p.code && <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> inscription{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>}
-                  {p.commission_pct != null && <span>Commission : <strong className={c.text}>{Number(p.commission_pct)} %</strong></span>}
-                  {p.seats != null && <span>Places : <strong className={c.text}>{p.seats}</strong></span>}
-                  {p.access_until && <span>Accès jusqu'au <strong className={c.text}>{new Date(`${p.access_until}T12:00:00`).toLocaleDateString("fr-FR")}</strong></span>}
-                </div>
-                {totals.length > 0 ? (
-                  <div className="mt-3 space-y-1.5">
-                    {totals.map((b) => (
-                      <p key={b.currency} className={`text-sm ${c.sub}`}>
-                        <strong className={c.text}>{b.sales}</strong> vente{b.sales > 1 ? "s" : ""} · {partnerMoney(b.revenue, b.currency)} encaissés · commission {partnerMoney(b.commission, b.currency)} · versé {partnerMoney(b.paid, b.currency)} · <strong className={b.due > 0 ? "text-amber-600" : c.text}>reste {partnerMoney(b.due, b.currency)}</strong>
-                      </p>
+
+                {p.code && (
+                  <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
+                    <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> filleul{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
+                    <span>Gains : Starter <strong className={c.text}>{dzd(r.Starter)}</strong> · Pro <strong className={c.text}>{dzd(r.Pro)}</strong> · Ultimate <strong className={c.text}>{dzd(r.Ultimate)}</strong></span>
+                  </div>
+                )}
+                {(p.seats != null || p.access_until) && (
+                  <p className={`mt-2 text-sm ${c.sub}`}>
+                    {p.seats != null && <>Places : <strong className={c.text}>{p.seats}</strong></>}
+                    {p.access_until && <> · Accès jusqu'au <strong className={c.text}>{new Date(`${p.access_until}T12:00:00`).toLocaleDateString("fr-FR")}</strong></>}
+                  </p>
+                )}
+
+                {p.code && (
+                  <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {[["Ventes", String(tot.sales), c.text], ["Gagné", dzd(tot.commission), c.text], ["Payé", dzd(tot.paid), c.text], ["À payer", dzd(tot.due), tot.due > 0 ? "text-amber-600" : c.text]].map(([l, v, tone]) => (
+                      <div key={l} className={`px-3 py-2 rounded-xl ${c.tint}`}>
+                        <p className={`text-[11px] font-semibold ${c.faint}`}>{l}</p>
+                        <p className={`font-display font-bold ${tone}`}>{v}</p>
+                      </div>
                     ))}
                   </div>
-                ) : p.code ? <p className={`mt-3 text-sm ${c.faint}`}>Aucune vente avec ce code pour l'instant.</p> : null}
+                )}
+
+                {months.length > 0 && (
+                  <div className="mt-3">
+                    <p className={`text-[11px] font-bold uppercase tracking-widest mb-1 ${c.faint}`}>Relevé mensuel</p>
+                    <div className="divide-y divide-slate-500/10">
+                      {months.map((m) => (
+                        <div key={m.month} className="flex items-center gap-3 py-1.5 text-sm flex-wrap">
+                          <span className={`flex-1 min-w-[8rem] capitalize ${c.text}`}>{monthLabel(m.month)}</span>
+                          <span className={c.sub}>{m.sales} vente{m.sales > 1 ? "s" : ""}</span>
+                          <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
+                          {m.settled ? (
+                            <Pill tone="green">Payé le {new Date(m.paidAt).toLocaleDateString("fr-FR")}</Pill>
+                          ) : m.due > 0 && !(settle?.id === p.id && settle.month === m.month) ? (
+                            <Btn small icon={Check} onClick={() => setSettle({ id: p.id, month: m.month, amount: String(m.due), method: "baridimob", note: "" })}>Marquer comme payé · {dzd(m.due)}</Btn>
+                          ) : null}
+                          {settle?.id === p.id && settle.month === m.month && (
+                            <div className="w-full flex items-end gap-2 flex-wrap pb-1">
+                              <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant (DA)</span><input type="number" min={0} value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })} className={`${inp} w-28`} /></label>
+                              <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(settle.method, (v) => setSettle({ ...settle, method: v }))}</label>
+                              <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={settle.note} onChange={(e) => setSettle({ ...settle, note: e.target.value })} placeholder="ex. référence du virement" className={`${inp} w-full`} /></label>
+                              <Btn small icon={Save} disabled={!(Number(settle.amount) > 0)} onClick={saveSettle}>Confirmer</Btn>
+                              <Btn small variant="ghost" onClick={() => setSettle(null)}>Annuler</Btn>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {open === p.id && (
+                  <div className="mt-3">
+                    <p className={`text-[11px] font-bold uppercase tracking-widest mb-1 ${c.faint}`}>Dernières ventes</p>
+                    {(p.sales || []).length === 0 ? <p className={`text-sm ${c.faint}`}>Aucune vente.</p> : (
+                      <div className="divide-y divide-slate-500/10">
+                        {p.sales.map((s, i) => (
+                          <div key={i} className="flex items-center gap-3 py-1.5 text-sm flex-wrap">
+                            <span className={`w-28 shrink-0 ${c.sub}`}>{new Date(s.occurred_at).toLocaleDateString("fr-FR")}</span>
+                            <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || "—"}</span>
+                            <span className={c.sub}>{s.plan_key || s.plan || "—"}</span>
+                            <span className="w-24 text-right font-semibold text-emerald-600">+{dzd(s.commission)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {rates?.id === p.id && (
+                  <div className="mt-3 flex items-end gap-2 flex-wrap">
+                    {["Starter", "Pro", "Ultimate"].map((k) => (
+                      <label key={k} className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>{k} (DA)</span><input type="number" min={0} step={50} value={rates[k]} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} className={`${inp} w-28`} /></label>
+                    ))}
+                    <Btn small icon={Save} onClick={() => patch(p.id, { commissions: { Starter: Number(rates.Starter), Pro: Number(rates.Pro), Ultimate: Number(rates.Ultimate) } }, "Gains modifiés (pour les prochaines ventes).")}>Enregistrer</Btn>
+                    <Btn small variant="ghost" onClick={() => setRates(null)}>Annuler</Btn>
+                  </div>
+                )}
 
                 {pay?.id === p.id && (
                   <div className="mt-3 flex items-end gap-2 flex-wrap">
-                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant</span><input type="number" min={0} step="0.01" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} className={`${inp} w-28`} /></label>
-                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Devise</span>
-                      <select value={pay.currency} onChange={(e) => setPay({ ...pay, currency: e.target.value })} className={inp}>
-                        {[...new Set([...totals.map((b) => b.currency), "DZD", "USD", "CAD", "EUR"])].map((x) => <option key={x}>{x}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>
-                      <select value={pay.method} onChange={(e) => setPay({ ...pay, method: e.target.value })} className={inp}>
-                        <option value="">—</option>
-                        {Object.entries(PAYOUT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="ex. commission d'octobre" className={`${inp} w-full`} /></label>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant (DA)</span><input type="number" min={0} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} className={`${inp} w-28`} /></label>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(pay.method, (v) => setPay({ ...pay, method: v }))}</label>
+                    <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="ex. avance, ajustement" className={`${inp} w-full`} /></label>
                     <Btn small icon={Save} disabled={!(Number(pay.amount) > 0)} onClick={savePayout}>Enregistrer</Btn>
                     <Btn small variant="ghost" onClick={() => setPay(null)}>Annuler</Btn>
                   </div>
                 )}
 
                 <div className="mt-3 flex items-center gap-1.5 flex-wrap">
+                  {p.code && <button onClick={() => setOpen(open === p.id ? null : p.id)} className={chip}><Eye size={12} /> {open === p.id ? "Masquer les ventes" : "Voir les ventes"}</button>}
                   {p.code && (
                     <button onClick={() => {
                       const url = `${window.location.origin}/?ref=${encodeURIComponent(p.code)}`;
                       navigator.clipboard?.writeText(url).then(() => notify("Lien de parrainage copié."), () => notify(url));
-                    }} className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${c.border} ${c.sub} ${c.hoverSoft} inline-flex items-center gap-1`}><Link2 size={12} /> Copier le lien</button>
+                    }} className={chip}><Link2 size={12} /> Copier le lien</button>
                   )}
-                  {p.code && pay?.id !== p.id && (
-                    <Btn small variant="ghost" icon={Wallet} onClick={() => {
-                      const owed = totals.find((b) => b.due > 0) || totals[0];
-                      setPay({ id: p.id, amount: owed ? String(Math.max(0, owed.due)) : "", currency: owed?.currency || "DZD", method: "", note: "" });
-                    }}>Enregistrer un versement</Btn>
-                  )}
-                  {p.commission_pct != null && (
-                    <button onClick={() => {
-                      const v = window.prompt("Nouvelle commission (%), pour les prochaines ventes :", String(Number(p.commission_pct)));
-                      if (v != null && v !== "") patch(p.id, { commissionPct: Number(v) }, "Commission modifiée (ventes futures).");
-                    }} className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${c.border} ${c.sub} ${c.hoverSoft}`}>Modifier la commission</button>
-                  )}
+                  {p.code && rates?.id !== p.id && <button onClick={() => setRates({ id: p.id, Starter: r.Starter, Pro: r.Pro, Ultimate: r.Ultimate })} className={chip}>Modifier les gains</button>}
+                  {p.code && pay?.id !== p.id && <button onClick={() => setPay({ id: p.id, amount: "", method: "", note: "" })} className={chip}><Wallet size={12} /> Autre versement</button>}
                   <button onClick={() => patch(p.id, { status: p.status === "active" ? "paused" : "active" }, p.status === "active" ? "Partenaire mis en pause." : "Partenaire réactivé.")}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${c.border} ${c.sub} ${c.hoverSoft}`}>{p.status === "active" ? "Mettre en pause" : "Réactiver"}</button>
+                    className={chip}>{p.status === "active" ? "Mettre en pause" : "Réactiver"}</button>
                 </div>
-                {p.payouts?.length > 0 && (
-                  <p className={`mt-2 text-xs ${c.faint}`}>Derniers versements : {p.payouts.slice(0, 3).map((x) => `${partnerMoney(x.amount, x.currency)} le ${new Date(x.paid_at).toLocaleDateString("fr-FR")}`).join(" · ")}</p>
-                )}
               </div>
             );
           })}

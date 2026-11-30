@@ -1,34 +1,101 @@
 import { signedLetter, escapeHtml, inline, button, codeBox } from "./emailLayout.js";
+import { currentPlanLabel } from "./planLabel.js";
 
-// Partner programme, server side: crediting a sale to the partner whose code
-// was used, the partner space summary, and the emails an applicant receives.
-// Tables: supabase/migrations/20261122_partners.sql.
+// Partner programme, server side: which partner a buyer belongs to, the
+// commission a purchase earns, the partner space summary, and the emails.
+// Tables: supabase/migrations/20261122_partners.sql and later.
 //
-// Sales come from two places and must never break them: the Stripe webhook
-// (a card checkout) and the approval of a dinar transfer. So recordPartnerSale
+// The rule (owner's decision, 2026-11-30): a partner earns a FIXED amount in
+// dinars per plan — by default 300 DA per Starter, 800 DA per Pro, 1 800 DA per
+// Ultimate — on EVERY purchase of EVERY account they brought, forever, whatever
+// the payment method. An account is tied to one partner (partner_referrals,
+// kind "signup"; first partner wins) by the partner's link, an invitation, or
+// the partner's code at checkout. A partner's own purchases never count.
+//
+// Sales come from two places and must never break them: the Stripe webhook (a
+// card checkout) and the approval of a dinar transfer. So creditPurchase
 // swallows every error — a missed credit is fixable by hand, a webhook that
 // throws makes Stripe retry and a buyer wait.
 
 export const SITE = (process.env.SITE_URL || process.env.VITE_SITE_URL || "https://www.tcfpasserelle.com").replace(/\/$/, "");
 export const SPACE_URL = `${SITE}/espace-partenaire`;
-// A partner's referral link: opening it remembers the code for 60 days and
-// pre-applies it at checkout (src/utils/referral.js).
+// A partner's referral link: opening it ties the visitor to the partner
+// (src/utils/referral.js), and pre-applies their code if it gives a discount.
 export const referralUrl = (code) => `${SITE}/?ref=${encodeURIComponent(code)}`;
+
+export const PLAN_KEYS = ["Starter", "Pro", "Ultimate"];
+export const DEFAULT_COMMISSIONS = { Starter: 300, Pro: 800, Ultimate: 1800 };
+export const COMMISSION_CURRENCY = "DZD";
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
-// Commission on one sale, frozen at the rate in force when it happened.
-export const commissionFor = (amount, pct) => round2((Number(amount) || 0) * (Number(pct) || 0) / 100);
+// "Starter" | "Pro" | "Ultimate" for a plan name as stored anywhere (legacy
+// names included: Visa → Starter, Première classe → Pro, VIP → Ultimate);
+// null for anything else (a discontinued Passeport, an unknown label).
+export function planKey(label) {
+  const current = currentPlanLabel(String(label || "").trim());
+  return PLAN_KEYS.includes(current) ? current : null;
+}
 
-// Credits a purchase to the partner owning `code`. Returns the inserted row,
-// or null when the code belongs to no partner, the sale was already recorded,
-// or anything failed.
-export async function recordPartnerSale(admin, { code, source, externalId, amount, currency, plan, buyerUserId, occurredAt }) {
+// The partner's rate for a plan, in dinars (their own table, else the default).
+export function commissionForPlan(partner, label) {
+  const key = planKey(label);
+  if (!key) return 0;
+  const own = Number(partner?.commissions?.[key]);
+  return Number.isFinite(own) && own >= 0 ? own : DEFAULT_COMMISSIONS[key];
+}
+
+// "Imen B." — what the partner sees of a buyer: the first name and the
+// initial of the last one, never the full name or the address.
+export function buyerLabel(user) {
+  const m = user?.user_metadata || {};
+  const full = String(m.display_name || m.name || m.full_name || "").trim().replace(/\s+/g, " ");
+  if (!full) return null;
+  const [first, ...rest] = full.split(" ");
+  const initial = rest.length ? ` ${rest[rest.length - 1][0].toUpperCase()}.` : "";
+  return `${first.charAt(0).toUpperCase()}${first.slice(1)}${initial}`.slice(0, 60);
+}
+
+// A partner ties an account to themselves, if it has no partner yet. Returns
+// true when the account is (now) theirs. Never throws.
+export async function attachBuyer(admin, partner, userId, source) {
   try {
-    const clean = String(code || "").trim().toUpperCase();
-    if (!clean || !externalId) return null;
-    const { data: partner } = await admin.from("partners").select("id, commission_pct").eq("code", clean).maybeSingle();
-    if (!partner) return null;
+    if (!partner?.id || !userId || userId === partner.user_id) return false;
+    const { error } = await admin.from("partner_referrals").insert({ partner_id: partner.id, kind: "signup", user_id: userId, source });
+    if (!error) return true;
+    if (error.code !== "23505") console.warn("partner attach:", error.message);
+    const { data } = await admin.from("partner_referrals").select("partner_id").eq("kind", "signup").eq("user_id", userId).maybeSingle();
+    return data?.partner_id === partner.id;
+  } catch (err) {
+    console.warn("partner attach:", err.message);
+    return false;
+  }
+}
+
+// Credits one purchase to the buyer's partner. `codes`: promo codes used at
+// checkout — a partner's code ties a buyer who had no partner yet. Returns the
+// inserted sale, or null (no partner, own purchase, paused partner, plan
+// without commission, already recorded, or any failure).
+export async function creditPurchase(admin, { buyerUserId, codes = [], source, externalId, amount, currency, plan, occurredAt }) {
+  try {
+    if (!buyerUserId || !externalId) return null;
+    const cols = "id, user_id, status, commissions";
+    let partner = null;
+    const { data: ref } = await admin.from("partner_referrals").select("partner_id").eq("kind", "signup").eq("user_id", buyerUserId).maybeSingle();
+    if (ref) ({ data: partner } = await admin.from("partners").select(cols).eq("id", ref.partner_id).maybeSingle());
+    if (!partner) {
+      for (const raw of codes) {
+        const code = String(raw || "").trim().toUpperCase();
+        if (!code) continue;
+        const { data: byCode } = await admin.from("partners").select(cols).eq("code", code).maybeSingle();
+        if (byCode && await attachBuyer(admin, byCode, buyerUserId, "code")) { partner = byCode; break; }
+      }
+    }
+    if (!partner || partner.status !== "active" || partner.user_id === buyerUserId) return null;
+    const commission = commissionForPlan(partner, plan);
+    if (!commission) return null;
+
+    const { data: buyer } = await admin.auth.admin.getUserById(buyerUserId).catch(() => ({ data: null }));
     const row = {
       partner_id: partner.id,
       source,
@@ -36,9 +103,12 @@ export async function recordPartnerSale(admin, { code, source, externalId, amoun
       amount: round2(amount),
       currency: String(currency || "").toUpperCase().slice(0, 3),
       plan: plan ? String(plan).slice(0, 60) : null,
-      commission_pct: Number(partner.commission_pct) || 0,
-      commission: commissionFor(amount, partner.commission_pct),
-      buyer_user_id: buyerUserId || null,
+      plan_key: planKey(plan),
+      buyer_label: buyerLabel(buyer?.user),
+      commission_pct: 0,
+      commission,
+      commission_currency: COMMISSION_CURRENCY,
+      buyer_user_id: buyerUserId,
       ...(occurredAt ? { occurred_at: occurredAt } : {}),
     };
     const { data, error } = await admin.from("partner_sales").insert(row).select().single();
@@ -74,32 +144,39 @@ export async function sessionPromoCodes(stripe, session) {
   }
 }
 
-// Totals for the space and the admin: per currency (card sales are in the
-// Stripe currency, transfers in DZD — they are never added together), plus a
-// per-month breakdown, newest first.
+// Totals for the space and the admin, all in dinars: overall (earned, paid,
+// still owed), per plan, and per month — a month is « paid » once payouts for
+// that period cover it. Payouts without a period count in the overall balance
+// only.
 export function salesSummary(sales = [], payouts = []) {
-  const byCurrency = {};
-  const slot = (cur) => (byCurrency[cur] ||= { currency: cur, sales: 0, revenue: 0, commission: 0, paid: 0, due: 0 });
-  for (const s of sales) {
-    const b = slot(s.currency);
-    b.sales += 1;
-    b.revenue = round2(b.revenue + Number(s.amount));
-    b.commission = round2(b.commission + Number(s.commission));
-  }
-  for (const p of payouts) slot(p.currency).paid = round2(slot(p.currency).paid + Number(p.amount));
-  for (const b of Object.values(byCurrency)) b.due = round2(b.commission - b.paid);
-
+  const totals = { sales: 0, commission: 0, paid: 0, due: 0, currency: COMMISSION_CURRENCY };
+  const byPlan = Object.fromEntries(PLAN_KEYS.map((k) => [k, { plan: k, sales: 0, commission: 0 }]));
   const months = {};
+  const month = (m) => (months[m] ||= { month: m, sales: 0, commission: 0, paid: 0, paidAt: null });
   for (const s of sales) {
-    const m = String(s.occurred_at).slice(0, 7);
-    const key = `${m}|${s.currency}`;
-    const r = (months[key] ||= { month: m, currency: s.currency, sales: 0, commission: 0 });
+    totals.sales += 1;
+    totals.commission = round2(totals.commission + Number(s.commission));
+    const key = s.plan_key || planKey(s.plan);
+    if (key) { byPlan[key].sales += 1; byPlan[key].commission = round2(byPlan[key].commission + Number(s.commission)); }
+    const r = month(String(s.occurred_at).slice(0, 7));
     r.sales += 1;
     r.commission = round2(r.commission + Number(s.commission));
   }
+  for (const p of payouts) {
+    totals.paid = round2(totals.paid + Number(p.amount));
+    if (p.period) {
+      const r = month(p.period);
+      r.paid = round2(r.paid + Number(p.amount));
+      if (!r.paidAt || p.paid_at > r.paidAt) r.paidAt = p.paid_at;
+    }
+  }
+  totals.due = round2(totals.commission - totals.paid);
   return {
-    totals: Object.values(byCurrency),
-    months: Object.values(months).sort((a, b) => b.month.localeCompare(a.month) || a.currency.localeCompare(b.currency)),
+    totals,
+    byPlan: Object.values(byPlan),
+    months: Object.values(months)
+      .map((r) => ({ ...r, due: round2(Math.max(0, r.commission - r.paid)), settled: r.commission > 0 && r.paid >= r.commission }))
+      .sort((a, b) => b.month.localeCompare(a.month)),
   };
 }
 
@@ -113,9 +190,9 @@ const TEXT = {
     received: "Merci pour votre intérêt pour TCF Passerelle. Votre demande de partenariat est bien arrivée.\n\nNotre équipe l'étudie et vous recontacte **sous 48 h**, par email ou WhatsApp, pour fixer un rendez-vous.",
     receivedCode: (c) => `Le code que vous avez choisi, **${c}**, est réservé pour vous. Il sera activé si votre demande est acceptée.`,
     acceptedSubject: "Bienvenue parmi les partenaires de TCF Passerelle",
-    yourCode: "Votre code partenaire :",
-    codeHow: (pct) => `Vos élèves ou votre audience le saisissent au moment du paiement${pct ? ` et obtiennent **${pct} % de réduction**` : ""}.`,
-    yourLink: "Ou partagez simplement votre lien de parrainage : la réduction s'applique toute seule.",
+    yourLink: "Votre lien de parrainage, à partager avec vos élèves, vos amis ou votre audience :",
+    linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
+    earn: (c) => `Vous gagnez **${c.Starter} DA** par forfait Starter, **${c.Pro} DA** par Pro et **${c.Ultimate} DA** par Ultimate, sur chaque achat de ces personnes, à vie. Vos gains sont versés chaque mois.`,
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     declinedSubject: "Votre demande de partenariat",
@@ -127,9 +204,9 @@ const TEXT = {
     received: "Thank you for your interest in TCF Passerelle. Your partnership application has arrived.\n\nOur team is reviewing it and will get back to you **within 48 hours**, by email or WhatsApp, to set up a meeting.",
     receivedCode: (c) => `The code you chose, **${c}**, is reserved for you. It will be activated if your application is accepted.`,
     acceptedSubject: "Welcome to the TCF Passerelle partner programme",
-    yourCode: "Your partner code:",
-    codeHow: (pct) => `Your students or audience enter it at checkout${pct ? ` and get **${pct}% off**` : ""}.`,
-    yourLink: "Or simply share your referral link: the discount is applied automatically.",
+    yourLink: "Your referral link, to share with your students, friends or audience:",
+    linkHow: (pct) => `Everyone who creates their account through this link is tied to you for good${pct ? `, and gets **${pct}% off** (code **` : ""}`,
+    earn: (c) => `You earn **${c.Starter} DA** per Starter pass, **${c.Pro} DA** per Pro and **${c.Ultimate} DA** per Ultimate, on every purchase these people make, for life. Your earnings are paid monthly.`,
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
     declinedSubject: "Your partnership application",
@@ -160,8 +237,10 @@ export function acceptedEmail({ app, partner, message }) {
   const html = signedLetter(SITE, `
     <p style="margin:0 0 14px 0;">${escapeHtml(T.hello(firstName(partner.name)))}</p>
     ${para(message)}
-    ${partner.code ? `<p style="margin:0 0 8px 0;">${escapeHtml(T.yourCode)}</p>${codeBox(partner.code)}${para(T.codeHow(partner.discount_pct ? Number(partner.discount_pct) : null))}
-    ${para(T.yourLink)}<p style="margin:-4px 0 18px 0;text-align:center;"><a href="${referralUrl(partner.code)}" style="color:#2563eb;font-weight:600;word-break:break-all;">${escapeHtml(referralUrl(partner.code))}</a></p>` : ""}
+    ${partner.code ? `${para(T.yourLink)}<p style="margin:-4px 0 18px 0;text-align:center;"><a href="${referralUrl(partner.code)}" style="color:#2563eb;font-weight:600;word-break:break-all;">${escapeHtml(referralUrl(partner.code))}</a></p>
+    ${para(T.linkHow(partner.discount_pct ? Number(partner.discount_pct) : null) + (partner.discount_pct ? `${partner.code}**).` : "."))}
+    ${partner.discount_pct ? codeBox(partner.code) : ""}
+    ${para(T.earn(Object.fromEntries(Object.entries({ ...DEFAULT_COMMISSIONS, ...(partner.commissions || {}) }).map(([k, v]) => [k, Number(v).toLocaleString("fr-FR")]))))}` : ""}
     ${para(T.spaceHow(partner.email))}
     <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
     <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">${escapeHtml(T.replyHint)}</p>`);
