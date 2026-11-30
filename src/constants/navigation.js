@@ -125,7 +125,8 @@ export const VISITOR_LINKS = [{ l: "Tarifs", r: "pricing" }, { l: "Avis", r: "av
 // those are the two destinations, and they sit directly under the identity
 // card that names the account they act on.
 export const ACCOUNT_LINKS = [
-  { l: "Tableau de bord", r: "dashboard", roles: AUTHENTICATED, icon: LayoutDashboard, group: "start", order: 4 },
+  // Hidden on a partner's partner side: the learner dashboard is not theirs until they hold Premium.
+  { l: "Tableau de bord", r: "dashboard", roles: AUTHENTICATED, can: (user) => !user?.partnerMode, icon: LayoutDashboard, group: "start", order: 4 },
   { l: "Mon profil", r: "profile", roles: AUTHENTICATED, icon: User, group: "start", order: 1 },
   { l: "Administration", r: "admin", roles: ADMIN_ONLY, icon: Shield, group: "start", order: 2 },
   // Moderators only — staff approve the same queue from Administration →

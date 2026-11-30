@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Lock, Plus, ArrowLeft } from "lucide-react";
+import { Lock, Plus, ArrowLeft, Handshake, GraduationCap } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { Btn } from "@/components/common";
 import { CodeInput } from "@/components/auth/CodeInput";
@@ -27,7 +27,11 @@ function Avatar({ profile, size = "w-24 h-24 text-3xl" }) {
 // Shown after login, before the app, when the account has more than one profile
 // (or one that is PIN-locked). A single unlocked profile never reaches here —
 // AppProvider selects it silently, so accounts without profiles notice nothing.
-export function ProfileGate({ profiles, canAdd, onPick, onCreated }) {
+//
+// `partner` ({ onPick, onLearner, onCancel }): a Premium partner switching
+// sides — an « Espace partenaire » tile comes first, and an account with no
+// profiles gets a plain « Espace d'apprentissage » tile instead of none.
+export function ProfileGate({ profiles, canAdd, onPick, onCreated, partner }) {
   const { c, t, notify } = useApp();
   const [pinFor, setPinFor] = useState(null); // profile awaiting its PIN
   const [pin, setPin] = useState("");
@@ -135,9 +139,25 @@ export function ProfileGate({ profiles, canAdd, onPick, onCreated }) {
           </form>
         ) : (
           <>
-            <h1 className={`font-display font-bold text-3xl ${c.text}`}>{t("Qui apprend aujourd'hui ?")}</h1>
-            <p className={`mt-3 text-sm ${c.sub}`}>{t("Chaque profil garde sa propre progression.")}</p>
+            <h1 className={`font-display font-bold text-3xl ${c.text}`}>{t(partner ? "Quel espace ouvrir ?" : "Qui apprend aujourd'hui ?")}</h1>
+            <p className={`mt-3 text-sm ${c.sub}`}>{t(partner ? "Votre espace partenaire, ou l'un de vos profils d'apprentissage." : "Chaque profil garde sa propre progression.")}</p>
             <div className="mt-10 flex flex-wrap justify-center gap-6">
+              {partner && (
+                <button onClick={partner.onPick} className="group w-28">
+                  <span className="w-24 h-24 mx-auto rounded-3xl bg-gradient-to-br from-rose-500 to-rose-700 text-white flex items-center justify-center shadow-lg">
+                    <Handshake size={34} />
+                  </span>
+                  <span className={`block mt-3 text-sm font-semibold ${c.text} group-hover:text-blue-600`}>{t("Espace partenaire")}</span>
+                </button>
+              )}
+              {partner && profiles.length === 0 && (
+                <button onClick={partner.onLearner} className="group w-28">
+                  <span className="w-24 h-24 mx-auto rounded-3xl bg-gradient-to-br from-blue-500 to-blue-700 text-white flex items-center justify-center shadow-lg">
+                    <GraduationCap size={34} />
+                  </span>
+                  <span className={`block mt-3 text-sm font-semibold ${c.text} group-hover:text-blue-600`}>{t("Espace d'apprentissage")}</span>
+                </button>
+              )}
               {profiles.map((p) => (
                 <button key={p.id} onClick={() => choose(p)} className="group w-28">
                   <span className="relative block">
@@ -160,6 +180,11 @@ export function ProfileGate({ profiles, canAdd, onPick, onCreated }) {
                 </button>
               )}
             </div>
+            {partner?.onCancel && (
+              <button onClick={partner.onCancel} className={`mt-10 inline-flex items-center gap-1.5 text-sm font-semibold ${c.sub}`}>
+                <ArrowLeft size={15} /> {t("Annuler")}
+              </button>
+            )}
           </>
         )}
       </div>

@@ -21,7 +21,8 @@ import { PRATIQUE_ROUTES } from "@/constants/navigation";
 
 function AppShell() {
   const { route, role, c, authReady, user, needsProfile, resolvingOAuth, authScreen,
-    profiles, activeProfile, profilesReady, canAddProfile, selectProfile, profileAdded } = useApp();
+    profiles, activeProfile, profilesReady, canAddProfile, selectProfile, profileAdded,
+    partnerMode, choosingWorkspace, pickWorkspace, closeWorkspaceChooser } = useApp();
   const terms = useTermsGate();
   const bar = useAnnouncementBar();
   // Returning from a Google redirect: hold a "signing in…" splash until the
@@ -54,7 +55,26 @@ function AppShell() {
   // never reach here — useProfiles selects it silently — and neither does an
   // account whose profiles could not be read, so a missing migration locks
   // nobody out.
-  if (user && profilesReady && profiles.length > 0 && !activeProfile) {
+  //
+  // A Premium partner's « Changer de profil » opens the same chooser with one
+  // more tile, « Espace partenaire » (see partnerMode in AppProvider). A partner
+  // on the partner side is never stopped here: the partner space reads no
+  // profile, and the learner profile is picked when they switch to it.
+  if (user && choosingWorkspace) {
+    return (
+      <div className={`min-h-screen font-body antialiased ${c.bg} ${c.text}`}>
+        <ProfileGate
+          profiles={profiles}
+          canAdd={canAddProfile}
+          onPick={(p) => pickWorkspace("learner", p)}
+          onCreated={(p) => { profileAdded(p); if (!p.locked) pickWorkspace("learner", p); }}
+          partner={{ onPick: () => pickWorkspace("partner"), onLearner: () => pickWorkspace("learner"), onCancel: closeWorkspaceChooser }}
+        />
+        <Toast />
+      </div>
+    );
+  }
+  if (user && profilesReady && profiles.length > 0 && !activeProfile && !partnerMode) {
     return (
       <div className={`min-h-screen font-body antialiased ${c.bg} ${c.text}`}>
         <ProfileGate

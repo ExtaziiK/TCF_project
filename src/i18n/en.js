@@ -2114,6 +2114,10 @@ export const EN = {
   "Professeur": "Teacher",
   // « Espace partenaire » (pages/EspacePartenaire.jsx)
   "Espace partenaire": "Partner space",
+  "Quel espace ouvrir ?": "Which space do you want to open?",
+  "Votre espace partenaire, ou l'un de vos profils d'apprentissage.": "Your partner space, or one of your learning profiles.",
+  "Espace d'apprentissage": "Learning space",
+  "Mon espace partenaire": "My partner space",
   "Partenaire": "Partner",
   "École / centre de langues": "School / language centre",
   "Professeur de français": "French teacher",

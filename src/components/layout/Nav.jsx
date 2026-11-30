@@ -64,7 +64,7 @@ function CountBadge({ n, className = "" }) {
 }
 
 export function Nav({ barOffset = false }) {
-  const { c, dark, setDark, lang, setLang, t, nav, route, user, signOut, notify, role, profiles, activeProfile, switchProfile, maxProfiles, tourStep, authReady } = useApp();
+  const { c, dark, setDark, lang, setLang, t, nav, route, user, signOut, notify, role, profiles, activeProfile, switchProfile, maxProfiles, tourStep, authReady, partnerMode, canSwitchWorkspace } = useApp();
   // On a reload, the session is read asynchronously: until it is, `role` is
   // "visitor" even for a signed-in member, and the bar used to draw the
   // visitor version (Produit / Ressources, Connexion, S'inscrire) for a beat
@@ -130,7 +130,8 @@ export function Nav({ barOffset = false }) {
   }, [open]);
 
   const navLinks = navLinksForRole(NAV_LINKS, role);
-  const mobileGroups = mobileNavForRole(role, user);
+  // partnerMode rides on the user so ACCOUNT_LINKS can hide the learner dashboard.
+  const mobileGroups = mobileNavForRole(role, user && { ...user, partnerMode });
   // The learner profile's name only where an account really holds several
   // people (a chooser to switch between them); otherwise the account's own
   // first name — the one the profile page edits.
@@ -190,7 +191,7 @@ export function Nav({ barOffset = false }) {
   const sujetsMonth = useLatestSujetsMonth(!!user);
   const labelOf = (n) => (n.r === "sujets-actualite" ? sujetsMonthLabel(sujetsMonth, lang, t(n.l)) : t(n.l));
   const iconBtn = `p-2 rounded-full ${c.sub} ${c.hoverSoft}`;
-  const canSwitch = maxProfiles > 1 || profiles.length > 1;
+  const canSwitch = maxProfiles > 1 || profiles.length > 1 || canSwitchWorkspace;
 
   return (
     <>

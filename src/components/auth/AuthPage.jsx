@@ -187,6 +187,10 @@ export function AuthPage({ mode }) {
     const isStaffUser = authUser?.admin || authUser?.owner;
     const firstLogin = consumeFirstLogin(authUser?.id);
     if (authUser?.profilePending && !isStaffUser) return nav("dashboard", { replace: true });
+    // A partner opens on their partner space, every time (AppProvider's
+    // partnerMode); no learner tour. A partner not linked yet gets there a
+    // moment later, once the sign-in check links the account.
+    if (authUser?.partnerId && !isStaffUser) return nav("partner-space", { replace: true });
     nav(isStaffUser ? "admin" : firstLogin ? "exams" : "dashboard", { replace: true });
     if (firstLogin && !isStaffUser) startTour();
   };

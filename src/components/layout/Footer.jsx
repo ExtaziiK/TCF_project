@@ -37,7 +37,7 @@ function MiniFlag() {
 }
 
 export function Footer() {
-  const { c, t, role } = useApp();
+  const { c, t, role, partnerMode } = useApp();
   const visitor = role === ROLES.VISITOR;
   const chip = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-semibold ${c.border} ${c.sub}`;
   return (
@@ -48,10 +48,10 @@ export function Footer() {
           <p className={`mt-4 text-sm leading-relaxed ${c.sub} max-w-xs`}>
             {t("La plateforme complète pour se préparer au TCF Canada : questions au format officiel, TCF blancs notés, correction par IA et suivi continu.")}
           </p>
-          <RouteLink r={visitor ? "register" : "dashboard"}
+          <RouteLink r={visitor ? "register" : partnerMode ? "partner-space" : "dashboard"}
             className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-sm font-bold text-white transition hover:gap-3"
             style={{ background: "linear-gradient(90deg,#2E6BE6,#D8354A)" }}>
-            {t(visitor ? "Commencer gratuitement" : "Mon tableau de bord")} <ArrowRight size={15} />
+            {t(visitor ? "Commencer gratuitement" : partnerMode ? "Mon espace partenaire" : "Mon tableau de bord")} <ArrowRight size={15} />
           </RouteLink>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className={chip}><Shield size={13} /> {t("Paiement sécurisé Stripe")}</span>

@@ -18,7 +18,8 @@ import { useProfiles } from "@/hooks/useProfiles";
 import { usePlanSync } from "@/hooks/usePlanSync";
 import { useWelcomeEmail } from "@/hooks/useWelcomeEmail";
 import { syncSiteContent } from "@/services/questionsService";
-import { deriveRole, isStaff } from "@/auth/rbac";
+import { deriveRole, isStaff, ROLES } from "@/auth/rbac";
+import { getPartnerSpace } from "@/services/partnerService";
 import { loadLang, saveLang, translate, loadEnglish, englishReady } from "@/i18n";
 import { loadDark, saveDark } from "@/constants/theme";
 import { routeFromPath, pathForRoute, applyRouteMeta, injectStructuredData } from "@/constants/seo";
@@ -32,6 +33,9 @@ const deviceSessionNotice = (reason) =>
   reason === "revoked"
     ? "Vous avez été déconnecté par un administrateur."
     : "Vous avez été déconnecté : votre compte a été utilisé sur un autre appareil.";
+
+// Which side a partner is on (see partnerMode below), per tab.
+const WORKSPACE_KEY = "passerelle.workspace";
 
 export function AppProvider({ children }) {
   const [dark, setDark] = useState(loadDark);
@@ -419,6 +423,9 @@ export function AppProvider({ children }) {
   // second later did the sign-out land them on the landing page.
   const signOut = async () => {
     signingOut.current = true;
+    // The next sign-in opens on the partner side again (partners only).
+    try { sessionStorage.removeItem(WORKSPACE_KEY); } catch { /* private mode */ }
+    setWorkspaceState("partner");
     setUser(null);
     setPendingOnboarding(false);
     nav("home", { replace: true });
@@ -517,6 +524,50 @@ export function AppProvider({ children }) {
   // immediately, without waiting for an auth event.
   const role = deriveRole(user);
 
+  // Partners (app_metadata.partner_id) have two sides: their partner space and,
+  // only once they hold Premium, the learner side. They land on the partner
+  // space after every sign-in; a Premium partner switches with « Changer de
+  // profil », whose chooser then offers « Espace partenaire » beside the
+  // learner profiles. Kept per tab (sessionStorage) and reset on sign-out, so a
+  // new session always opens on the partner side.
+  const learnerAllowed = [ROLES.PREMIUM_USER, ROLES.ADMIN, ROLES.OWNER].includes(role);
+  const [workspace, setWorkspaceState] = useState(() => {
+    try { return sessionStorage.getItem(WORKSPACE_KEY) || "partner"; } catch { return "partner"; }
+  });
+  const setWorkspace = (w) => {
+    setWorkspaceState(w);
+    try { sessionStorage.setItem(WORKSPACE_KEY, w); } catch { /* private mode */ }
+  };
+  const partnerMode = !!user?.partnerId && (!learnerAllowed || workspace !== "learner");
+  const [choosingWorkspace, setChoosingWorkspace] = useState(false);
+  const canSwitchWorkspace = !!user?.partnerId && learnerAllowed;
+  const pickWorkspace = (w, profile) => {
+    if (profile) profileState.selectProfile(profile);
+    setWorkspace(w);
+    setChoosingWorkspace(false);
+    nav(w === "partner" ? "partner-space" : "dashboard", { replace: true });
+  };
+  // « Changer de profil »: a Premium partner gets the chooser with the partner
+  // tile; everyone else the usual profile chooser.
+  const switchProfile = () => (canSwitchWorkspace ? setChoosingWorkspace(true) : profileState.switchProfile());
+
+  // A partner who never opened their space yet: link the account at sign-in
+  // (the server matches its verified email), once per tab, so the first login
+  // after acceptance already lands on the partner side. Staff are skipped.
+  useEffect(() => {
+    if (!user?.id || user.partnerId || user.admin || user.owner) return;
+    const key = `passerelle.partnerCheck:${user.id}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch { return; }
+    getPartnerSpace().then(async (r) => {
+      if (!r.ok || !r.partner) return;
+      const session = await getSession();
+      if (session) setUser(mapSupabaseUser(session));
+    });
+  }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // "Aperçu visiteur": staff looking at the public landing page — the one most
   // traffic arrives on, and the one Home hides from anyone signed in.
   //
@@ -547,11 +598,16 @@ export function AppProvider({ children }) {
   // `replace`, so Back leaves the site instead of returning to "/" and being
   // bounced here again. Staff previewing as a visitor are the exception: that
   // mode exists precisely to see the landing page while signed in.
+  //
+  // A partner on the partner side goes to their space instead, and the learner
+  // dashboard sends them there too (it is not theirs until they hold Premium).
   useEffect(() => {
-    if (authReady && user && !previewing && route === "home") nav("dashboard", { replace: true });
-    // nav is redefined every render; the four values above are what decide this.
+    if (!authReady || !user || previewing) return;
+    if (route === "home") nav(partnerMode ? "partner-space" : "dashboard", { replace: true });
+    else if (route === "dashboard" && partnerMode) nav("partner-space", { replace: true });
+    // nav is redefined every render; the values above are what decide this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authReady, user, previewing, route]);
+  }, [authReady, user, previewing, route, partnerMode]);
 
   const value = {
     dark, setDark,
@@ -559,7 +615,10 @@ export function AppProvider({ children }) {
     route, nav, back,
     checkoutStatus,
     user, setUser, authReady, signOut, deactivateAccount, role,
+    partnerMode, learnerAllowed, canSwitchWorkspace, choosingWorkspace, pickWorkspace,
+    closeWorkspaceChooser: () => setChoosingWorkspace(false),
     ...profileState,
+    switchProfile, // partner-aware (see above); replaces the hook's own
     visitorPreview: previewing, canPreviewAsVisitor, startVisitorPreview, exitVisitorPreview,
     pendingOnboarding, needsProfile, completeOnboarding, authScreen, setAuthScreen,
     resolvingOAuth,
