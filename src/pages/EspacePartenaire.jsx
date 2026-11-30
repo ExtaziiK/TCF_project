@@ -62,9 +62,13 @@ export function EspacePartenaire() {
     );
   }
 
-  const { partner: p, summary, sales, payouts } = space;
-  const shareUrl = p.code ? `${window.location.origin}/code-promo?code=${encodeURIComponent(p.code)}` : null;
+  const { partner: p, summary, sales, payouts, referrals } = space;
+  // The referral link pre-applies the code (src/utils/referral.js); the second
+  // one is the page explaining how to type the code by hand.
+  const refUrl = p.code ? `${window.location.origin}/?ref=${encodeURIComponent(p.code)}` : null;
+  const howToUrl = p.code ? `${window.location.origin}/code-promo?code=${encodeURIComponent(p.code)}` : null;
   const totals = summary.totals || [];
+  const salesCount = totals.reduce((n, b) => n + b.sales, 0);
 
   return (
     <PageShell eyebrow={t("Espace partenaire")} title={p.name} sub={`${t(KIND_TITLES[p.kind] || "Partenaire")} · ${t("partenaire depuis le")} ${date(p.since)}`}>
@@ -88,12 +92,19 @@ export function EspacePartenaire() {
               {p.commissionPct != null && <> {t("Vous touchez")} <strong className={c.text}>{p.commissionPct} %</strong> {t("de chaque vente.")}</>}
             </p>
             <div className="mt-4">
-              <p className={`text-xs font-semibold mb-1.5 flex items-center gap-1.5 ${c.sub}`}><Link2 size={13} /> {t("Lien à partager")}</p>
+              <p className={`text-xs font-semibold mb-1.5 flex items-center gap-1.5 ${c.sub}`}><Link2 size={13} /> {t("Votre lien de parrainage")}</p>
               <div className="flex items-center gap-2">
-                <span className={`flex-1 min-w-0 truncate text-xs font-mono2 px-3 py-2 rounded-xl border ${c.border} ${c.sub}`}>{shareUrl}</span>
-                <button type="button" onClick={() => copy(shareUrl, "link")} aria-label={t("Copier le lien")} className={`p-2 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "link" ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}</button>
+                <span className="flex-1 min-w-0 truncate text-xs font-mono2 font-semibold px-3 py-2 rounded-xl border-2 border-blue-600/40 text-blue-600">{refUrl}</span>
+                <button type="button" onClick={() => copy(refUrl, "ref")} aria-label={t("Copier le lien")} className={`p-2 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "ref" ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}</button>
               </div>
-              <p className={`mt-1.5 text-xs ${c.faint}`}>{t("Ce lien montre à vos élèves comment utiliser votre code.")}</p>
+              <p className={`mt-1.5 text-xs ${c.faint}`}>{t("Partagez-le dans vos posts, vidéos ou groupes : la réduction s'applique toute seule, et chaque personne qui l'ouvre est comptée pendant 60 jours.")}</p>
+            </div>
+            <div className="mt-3">
+              <p className={`text-xs font-semibold mb-1.5 ${c.sub}`}>{t("Page « comment utiliser mon code »")}</p>
+              <div className="flex items-center gap-2">
+                <span className={`flex-1 min-w-0 truncate text-xs font-mono2 px-3 py-2 rounded-xl border ${c.border} ${c.sub}`}>{howToUrl}</span>
+                <button type="button" onClick={() => copy(howToUrl, "link")} aria-label={t("Copier le lien")} className={`p-2 rounded-xl border ${c.border} ${c.hoverSoft} ${c.sub}`}>{copied === "link" ? <Check size={15} className="text-emerald-600" /> : <Copy size={15} />}</button>
+              </div>
             </div>
           </Card>
         ) : p.kind === "school" ? (
@@ -107,6 +118,21 @@ export function EspacePartenaire() {
         ) : null}
 
         <div className={`${p.code || p.kind === "school" ? "lg:col-span-2" : "lg:col-span-3"} min-w-0 space-y-5`}>
+          {/* The link's funnel: who opened it, who signed up, who bought. */}
+          {p.code && (
+            <div className="grid grid-cols-3 gap-3">
+              {[
+                [Link2, t("Visites via votre lien"), referrals?.visits ?? 0],
+                [Users, t("Inscriptions"), referrals?.signups ?? 0],
+                [TrendingUp, t("Ventes avec votre code"), salesCount],
+              ].map(([Icon, label, value]) => (
+                <Card key={label} className="p-4 min-w-0">
+                  <p className={`text-xs font-semibold flex items-center gap-1.5 ${c.faint}`}><Icon size={13} className="shrink-0" /> <span className="truncate">{label}</span></p>
+                  <p className={`mt-2 font-display font-extrabold text-2xl ${c.text}`}>{value}</p>
+                </Card>
+              ))}
+            </div>
+          )}
           {p.code && (
             totals.length === 0 ? (
               <Card className="p-7 text-center">

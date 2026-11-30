@@ -2991,6 +2991,7 @@ function ActivePartners() {
                   {p.code && <span className="ml-auto font-mono2 font-bold text-sm tracking-wider">{p.code}{p.discount_pct ? ` · -${Number(p.discount_pct)} %` : ""}</span>}
                 </div>
                 <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
+                  {p.code && <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> inscription{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>}
                   {p.commission_pct != null && <span>Commission : <strong className={c.text}>{Number(p.commission_pct)} %</strong></span>}
                   {p.seats != null && <span>Places : <strong className={c.text}>{p.seats}</strong></span>}
                   {p.access_until && <span>Accès jusqu'au <strong className={c.text}>{new Date(`${p.access_until}T12:00:00`).toLocaleDateString("fr-FR")}</strong></span>}
@@ -3026,6 +3027,12 @@ function ActivePartners() {
                 )}
 
                 <div className="mt-3 flex items-center gap-1.5 flex-wrap">
+                  {p.code && (
+                    <button onClick={() => {
+                      const url = `${window.location.origin}/?ref=${encodeURIComponent(p.code)}`;
+                      navigator.clipboard?.writeText(url).then(() => notify("Lien de parrainage copié."), () => notify(url));
+                    }} className={`px-3 py-1.5 rounded-full text-xs font-semibold border ${c.border} ${c.sub} ${c.hoverSoft} inline-flex items-center gap-1`}><Link2 size={12} /> Copier le lien</button>
+                  )}
                   {p.code && pay?.id !== p.id && (
                     <Btn small variant="ghost" icon={Wallet} onClick={() => {
                       const owed = totals.find((b) => b.due > 0) || totals[0];

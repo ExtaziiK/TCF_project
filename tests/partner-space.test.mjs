@@ -81,3 +81,11 @@ test("emails: French by default, English when applied in English, code and space
   const no = declinedEmail({ app: { name: "Ali", lang: "fr" }, message: "Merci.\n\nNous ne pouvons pas donner suite." });
   assert.match(no.html, /Nous ne pouvons pas donner suite/);
 });
+
+test("the welcome email carries the partner's referral link", async () => {
+  const { referralUrl } = await import("../api/_lib/partners.js");
+  assert.equal(referralUrl("SAMIRA10"), "https://www.tcfpasserelle.com/?ref=SAMIRA10");
+  const { html } = acceptedEmail({ app: { lang: "fr" }, partner: { name: "Samira", email: "s@x.dz", code: "SAMIRA10", discount_pct: 10 }, message: "Bienvenue." });
+  assert.match(html, /\?ref=SAMIRA10/);
+  assert.match(html, /la réduction s&#39;applique toute seule/); // apostrophe HTML-escaped
+});

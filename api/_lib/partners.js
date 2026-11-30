@@ -11,6 +11,9 @@ import { signedLetter, escapeHtml, inline, button, codeBox } from "./emailLayout
 
 export const SITE = (process.env.SITE_URL || process.env.VITE_SITE_URL || "https://www.tcfpasserelle.com").replace(/\/$/, "");
 export const SPACE_URL = `${SITE}/espace-partenaire`;
+// A partner's referral link: opening it remembers the code for 60 days and
+// pre-applies it at checkout (src/utils/referral.js).
+export const referralUrl = (code) => `${SITE}/?ref=${encodeURIComponent(code)}`;
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
@@ -112,6 +115,7 @@ const TEXT = {
     acceptedSubject: "Bienvenue parmi les partenaires de TCF Passerelle",
     yourCode: "Votre code partenaire :",
     codeHow: (pct) => `Vos élèves ou votre audience le saisissent au moment du paiement${pct ? ` et obtiennent **${pct} % de réduction**` : ""}.`,
+    yourLink: "Ou partagez simplement votre lien de parrainage : la réduction s'applique toute seule.",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     declinedSubject: "Votre demande de partenariat",
@@ -125,6 +129,7 @@ const TEXT = {
     acceptedSubject: "Welcome to the TCF Passerelle partner programme",
     yourCode: "Your partner code:",
     codeHow: (pct) => `Your students or audience enter it at checkout${pct ? ` and get **${pct}% off**` : ""}.`,
+    yourLink: "Or simply share your referral link: the discount is applied automatically.",
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
     declinedSubject: "Your partnership application",
@@ -155,7 +160,8 @@ export function acceptedEmail({ app, partner, message }) {
   const html = signedLetter(SITE, `
     <p style="margin:0 0 14px 0;">${escapeHtml(T.hello(firstName(partner.name)))}</p>
     ${para(message)}
-    ${partner.code ? `<p style="margin:0 0 8px 0;">${escapeHtml(T.yourCode)}</p>${codeBox(partner.code)}${para(T.codeHow(partner.discount_pct ? Number(partner.discount_pct) : null))}` : ""}
+    ${partner.code ? `<p style="margin:0 0 8px 0;">${escapeHtml(T.yourCode)}</p>${codeBox(partner.code)}${para(T.codeHow(partner.discount_pct ? Number(partner.discount_pct) : null))}
+    ${para(T.yourLink)}<p style="margin:-4px 0 18px 0;text-align:center;"><a href="${referralUrl(partner.code)}" style="color:#2563eb;font-weight:600;word-break:break-all;">${escapeHtml(referralUrl(partner.code))}</a></p>` : ""}
     ${para(T.spaceHow(partner.email))}
     <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
     <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">${escapeHtml(T.replyHint)}</p>`);

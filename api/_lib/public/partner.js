@@ -185,9 +185,12 @@ async function space(req, res) {
     await admin.auth.admin.updateUserById(user.id, { app_metadata: { ...user.app_metadata, partner_id: p.id } }).catch(() => {});
   }
 
-  const [{ data: sales }, { data: payouts }] = await Promise.all([
+  const count = (kind) => admin.from("partner_referrals").select("id", { count: "exact", head: true }).eq("partner_id", p.id).eq("kind", kind);
+  const [{ data: sales }, { data: payouts }, visits, signups] = await Promise.all([
     admin.from("partner_sales").select("occurred_at, source, amount, currency, plan, commission_pct, commission").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(500),
     admin.from("partner_payouts").select("paid_at, amount, currency, method, note").eq("partner_id", p.id).order("paid_at", { ascending: false }),
+    count("visit"),
+    count("signup"),
   ]);
   return res.status(200).json({
     partner: {
@@ -197,12 +200,56 @@ async function space(req, res) {
       seats: p.seats, accessUntil: p.access_until, since: p.created_at,
     },
     summary: salesSummary(sales || [], payouts || []),
+    // Missing table (20261130 not applied) reads as no referrals yet.
+    referrals: { visits: visits.count || 0, signups: signups.count || 0 },
     sales: (sales || []).slice(0, 100),
     payouts: payouts || [],
   });
 }
 
+// POST { action: "visit" | "signup", code, visitorId } — a referral link
+// (?ref=CODE, src/utils/referral.js) was opened, or an account was created
+// after one. Always answers 200 { ok }: the visitor's page must never show an
+// error for this, and a bot learns nothing from a refusal. Only an ACTIVE
+// partner's code counts. A signup needs a signed-in account created in the
+// last 7 days — an old account opening a link is not a referral.
+export const REFERRAL_CODE_RE = /^[A-Z0-9_-]{3,30}$/;
+export const VISITOR_RE = /^[a-z0-9-]{8,64}$/;
+export const SIGNUP_WINDOW_DAYS = 7;
+export const isRecentAccount = (createdAt, now = Date.now()) =>
+  !!createdAt && now - Date.parse(createdAt) <= SIGNUP_WINDOW_DAYS * 24 * 3600 * 1000;
+
+async function referral(req, res, b) {
+  const code = String(b.code || "").trim().toUpperCase();
+  const visitorId = String(b.visitorId || "").trim().toLowerCase();
+  if (!REFERRAL_CODE_RE.test(code) || !VISITOR_RE.test(visitorId)) return res.status(200).json({ ok: false });
+
+  let user = null;
+  if (b.action === "signup") {
+    user = await requireUser(req).catch(() => null);
+    if (!user || !isRecentAccount(user.created_at)) return res.status(200).json({ ok: false });
+  } else {
+    await enforceRateLimit(req, { name: "partner-visit", limit: 30, windowSeconds: 3600 });
+  }
+
+  const { data: p } = await admin.from("partners").select("id").eq("code", code).eq("status", "active").maybeSingle();
+  if (!p) return res.status(200).json({ ok: false });
+  const { error } = await admin.from("partner_referrals").insert({
+    partner_id: p.id, kind: b.action, visitor_id: visitorId, user_id: user?.id || null,
+  });
+  // 23505: already counted (same browser, or the account already has a partner).
+  if (error && error.code !== "23505") console.warn("partner referral:", error.message);
+  return res.status(200).json({ ok: !error });
+}
+
 export default async function partner(req, res) {
+  if (req.method === "POST" && ["visit", "signup"].includes(req.body?.action)) {
+    try {
+      return await referral(req, res, req.body);
+    } catch {
+      return res.status(200).json({ ok: false }); // rate limit included: silent by design
+    }
+  }
   if (req.method === "GET") {
     try {
       return await space(req, res);

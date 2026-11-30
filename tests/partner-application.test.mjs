@@ -65,3 +65,23 @@ test("the email lines carry only what was filled in, never the payout details", 
   assert.deepEqual(lines.map(([k]) => k), ["Type", "Pays", "Liens", "Audience", "Code souhaité", "Paiement"]);
   assert.ok(!lines.some(([, v]) => String(v).includes("amine@wise.com")));
 });
+
+// Referral links (?ref=CODE): what the server accepts as a visit or a signup.
+const { REFERRAL_CODE_RE, VISITOR_RE, isRecentAccount } = await import("../api/_lib/public/partner.js");
+
+test("referral codes and visitor ids are checked before anything is stored", () => {
+  assert.ok(REFERRAL_CODE_RE.test("SAMIRA10"));
+  assert.ok(!REFERRAL_CODE_RE.test("samira10"), "the server upper-cases first; raw lowercase is not a stored code");
+  assert.ok(!REFERRAL_CODE_RE.test("A B"));
+  assert.ok(VISITOR_RE.test("3f2b9c1e-7a41-4d2e-9b0c-12ab34cd56ef"));
+  assert.ok(!VISITOR_RE.test("short"));
+  assert.ok(!VISITOR_RE.test("<script>alert(1)</script>"));
+});
+
+test("only an account created in the last 7 days counts as a referral signup", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  assert.ok(isRecentAccount("2026-11-29T12:00:00Z", now));
+  assert.ok(isRecentAccount("2026-11-23T12:00:00Z", now));
+  assert.ok(!isRecentAccount("2026-11-20T12:00:00Z", now));
+  assert.ok(!isRecentAccount(null, now));
+});

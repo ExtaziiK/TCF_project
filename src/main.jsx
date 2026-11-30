@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "@/App";
 import { loadLang, loadEnglish } from "@/i18n";
+import { captureReferral } from "@/utils/referral";
 // Self-hosted fonts (see the note at the top of styles/index.css). Each ships
 // its subsets with unicode-range, and a face is only fetched once text uses it,
 // so a page downloads just the latin files it needs (the italic only when
@@ -39,6 +40,10 @@ window.addEventListener("vite:preloadError", (event) => {
   event.preventDefault();
   window.location.reload();
 });
+
+// A partner's referral link (?ref=CODE): remember it, pre-apply the code and
+// clean the address bar before the router reads it (src/utils/referral.js).
+captureReferral();
 
 // English is a chunk of its own (src/i18n/index.js). When it is the saved
 // language, wait for it before the first render so the page doesn't flash in

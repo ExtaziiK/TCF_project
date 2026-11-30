@@ -56,16 +56,22 @@ async function sendTo(to, { subject, html }) {
 }
 
 async function list(res) {
-  const [{ data: partners, error }, { data: sales }, { data: payouts }] = await Promise.all([
+  const [{ data: partners, error }, { data: sales }, { data: payouts }, { data: referrals }] = await Promise.all([
     admin.from("partners").select("*").order("created_at", { ascending: false }),
     admin.from("partner_sales").select("partner_id, occurred_at, amount, currency, commission"),
     admin.from("partner_payouts").select("partner_id, paid_at, amount, currency, method, note").order("paid_at", { ascending: false }),
+    // Empty when 20261130_partner_referrals.sql is not applied yet.
+    admin.from("partner_referrals").select("partner_id, kind"),
   ]);
   if (error) throw new HttpError(503, error.code === "42P01" || /schema cache/.test(error.message) ? "missing-table" : error.message);
   const rows = (partners || []).map((p) => {
     const mine = (sales || []).filter((s) => s.partner_id === p.id);
     const paid = (payouts || []).filter((x) => x.partner_id === p.id);
-    return { ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid };
+    const refs = (referrals || []).filter((r) => r.partner_id === p.id);
+    return {
+      ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid,
+      referrals: { visits: refs.filter((r) => r.kind === "visit").length, signups: refs.filter((r) => r.kind === "signup").length },
+    };
   });
   return res.status(200).json({ partners: rows });
 }
