@@ -131,7 +131,7 @@ export function Partenaires() {
           const on = k.id === kind;
           return (
             <button type="button" key={k.id} onClick={() => pickKind(k.id)} aria-pressed={on}
-              className={`text-left rounded-3xl border-2 p-5 transition ${c.card} ${on ? "border-blue-600 shadow-lg -translate-y-0.5" : `${c.border} hover:-translate-y-0.5`}`}>
+              className={`flex flex-col items-start justify-start text-left rounded-3xl border-2 p-5 transition ${c.card} ${on ? "border-blue-600 shadow-lg -translate-y-0.5" : `${c.border} hover:-translate-y-0.5`}`}>
               <span className={`grid place-items-center w-11 h-11 rounded-2xl ${on ? "bg-blue-600 text-white" : "bg-blue-600/10 text-blue-600"}`}><k.Icon size={20} /></span>
               <h2 className={`mt-4 font-display font-extrabold text-lg ${c.text}`}>{t(k.title)}</h2>
               <ul className="mt-3 space-y-2">
@@ -150,14 +150,25 @@ export function Partenaires() {
           <p className={`font-display font-extrabold text-lg flex items-center gap-2 ${c.text}`}><Coins size={18} className="text-blue-600 shrink-0" aria-hidden="true" /> {t("Jusqu'à 2 800 DA par forfait, à vie")}</p>
           <p className={`mt-1 text-sm ${c.sub}`}>{t("Plus des points à chaque vente : 5 000 DA de bonus tous les 500 points. Payé le 28 de chaque mois.")}</p>
         </div>
-        <div className="flex flex-wrap gap-2 lg:ml-auto">
-          {PARTNER_PLANS.map((k) => (
-            <span key={k} className={`px-3 py-2 rounded-xl border text-sm ${c.border}`}>
-              <span className={`font-semibold ${c.text}`}>{k}</span>{" "}
-              <span className={`font-mono2 ${c.sub}`}>{PARTNER_EARNINGS.base[k].toLocaleString("fr-FR")} → <span className="text-emerald-600 font-bold">{PARTNER_EARNINGS.above[k].toLocaleString("fr-FR")} DA</span></span>
-            </span>
-          ))}
-        </div>
+        {/* Per pass: the amount for the month's first 10 sales, then from the 11th. */}
+        <table className={`text-sm lg:ml-auto shrink-0 rounded-xl border ${c.border} border-separate border-spacing-0 overflow-hidden`}>
+          <thead>
+            <tr className={`text-left text-xs ${c.faint}`}>
+              <th className="px-3 py-2 font-semibold">{t("Par forfait vendu")}</th>
+              <th className="px-3 py-2 font-semibold">{t("Ventes 1 à 10 du mois")}</th>
+              <th className="px-3 py-2 font-semibold">{t("À partir de la 11e vente")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {PARTNER_PLANS.map((k) => (
+              <tr key={k}>
+                <td className={`px-3 py-1.5 border-t ${c.border} font-semibold ${c.text}`}>{k}</td>
+                <td className={`px-3 py-1.5 border-t ${c.border} font-mono2 ${c.text}`}>{PARTNER_EARNINGS.base[k].toLocaleString("fr-FR")} DA</td>
+                <td className={`px-3 py-1.5 border-t ${c.border} font-mono2 font-bold text-emerald-600`}>{PARTNER_EARNINGS.above[k].toLocaleString("fr-FR")} DA</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <a href={`${pathForRoute("partner-program")}#gains`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline shrink-0">
           {t("Calculer mes gains")} <ArrowRight size={14} />
         </a>
