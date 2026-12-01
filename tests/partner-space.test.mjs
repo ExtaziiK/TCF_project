@@ -276,3 +276,52 @@ test("Abir: 12 Pro sales in December earn 10 × 1 000 + 2 × 1 200, and January 
   await creditPurchase(admin, { buyerUserId: buyers[12], source: "dzd", externalId: "dzd:jan-0", amount: 4000, currency: "DZD", plan: "Pro", occurredAt: "2027-01-02T10:00:00Z" });
   assert.equal(admin.db.partner_sales.at(-1).commission, 1000, "a new month starts again at level 1");
 });
+
+// Point levels: different filleuls buying within one month lift the level.
+const sale = (day, buyer, plan = "Pro") => ({ occurred_at: `${day}T10:00:00Z`, buyer_user_id: buyer, plan_key: plan });
+const month = (ym, n, from = 0) => Array.from({ length: n }, (_, i) => sale(`${ym}-${String(i + 1).padStart(2, "0")}`, `u${from + i}`));
+
+test("point levels: the 10th different buyer of the month reaches level 1, at once", async () => {
+  const { pointLevelState } = await import("../api/_lib/partners.js");
+  const st = pointLevelState(month("2026-12", 11), new Date("2026-12-20T00:00:00Z"));
+  assert.deepEqual(st.levels.map((x) => x.level), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
+  assert.equal(st.level, 1);
+  assert.deepEqual(st.points, { Starter: 15, Pro: 20, Ultimate: 45 });
+  assert.equal(st.monthBuyers, 11);
+  assert.deepEqual(st.nextLevel, { level: 2, min: 20, missing: 9 });
+});
+
+test("point levels: a buyer counts once a month; levels can be jumped; the level is kept next month", async () => {
+  const { pointLevelState } = await import("../api/_lib/partners.js");
+  const repeat = [...month("2026-12", 9), sale("2026-12-20", "u0"), sale("2026-12-21", "u1")];
+  assert.equal(pointLevelState(repeat, new Date("2026-12-31T00:00:00Z")).level, 0, "9 different buyers: still the start");
+  const big = month("2026-12", 25);
+  assert.equal(pointLevelState(big, new Date("2026-12-31T00:00:00Z")).level, 2, "25 in one month: straight to level 2");
+  const next = [...big, sale("2027-01-05", "u99")];
+  const st = pointLevelState(next, new Date("2027-01-10T00:00:00Z"));
+  assert.equal(st.level, 2, "kept in January with a single buyer");
+  assert.equal(st.monthBuyers, 1, "the monthly count started again");
+});
+
+test("point levels: 3 months without a purchase drop a level (level 3 falls to level 1)", async () => {
+  const { pointLevelState } = await import("../api/_lib/partners.js");
+  const lvl3 = month("2026-10", 30); // last purchase 30 Oct
+  assert.equal(pointLevelState(lvl3, new Date("2027-01-29T00:00:00Z")).level, 3, "just under 3 months: kept");
+  assert.equal(pointLevelState(lvl3, new Date("2027-01-30T12:00:00Z")).level, 1, "3 months: level 3 → level 1");
+  assert.equal(pointLevelState(lvl3, new Date("2027-04-30T12:00:00Z")).level, 0, "3 more months: level 1 → start");
+  const lvl2 = month("2026-10", 20);
+  assert.equal(pointLevelState(lvl2, new Date("2027-01-21T00:00:00Z")).level, 1, "level 2 → level 1");
+  const back = [...lvl3, sale("2027-02-15", "u500")];
+  assert.equal(pointLevelState(back, new Date("2027-02-20T00:00:00Z")).level, 1, "a new sale after the drop starts from level 1");
+  assert.ok(pointLevelState(lvl3, new Date("2026-11-15T00:00:00Z")).dropsAt.startsWith("2027-01-30"));
+});
+
+test("a new sale is stored with the points of the level it reaches", async () => {
+  const partner = { id: "p-lv", user_id: "u-owner", status: "active", code: "LV", commissions: {} };
+  const buyers = Array.from({ length: 10 }, (_, i) => `b${i}`);
+  const admin = fakeAdmin({ partners: [partner], referrals: buyers.map((u) => ({ partner_id: "p-lv", kind: "signup", user_id: u })) });
+  for (let i = 0; i < 10; i++) {
+    await creditPurchase(admin, { buyerUserId: buyers[i], source: "dzd", externalId: `dzd:lv${i}`, amount: 4000, currency: "DZD", plan: "Pro", occurredAt: `2026-12-${String(i + 1).padStart(2, "0")}T10:00:00Z` });
+  }
+  assert.deepEqual(admin.db.partner_sales.map((x) => x.points), [...Array(9).fill(15), 20], "the 10th buyer's Pro already earns level-1 points");
+});

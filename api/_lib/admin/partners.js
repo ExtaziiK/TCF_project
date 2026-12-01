@@ -5,7 +5,7 @@ import { HttpError } from "../groq.js";
 import { audit, listAllUsers } from "./users.js";
 import { createStripePromo } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
-import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, DEFAULT_ABOVE, DEFAULT_THRESHOLD, PLAN_KEYS, pointsForPlan, commissionForPlan, commissionGrid, salesInMonth, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY } from "../partners.js";
+import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, DEFAULT_ABOVE, DEFAULT_THRESHOLD, PLAN_KEYS, pointsForPlan, commissionForPlan, commissionGrid, salesInMonth, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY, pointLevelState, pointsForNewSale, partnerSalesHistory } from "../partners.js";
 
 // Partner programme, admin side (Administration → Partenaires):
 //   GET  /api/admin/partners                                   → { partners: [...] } with sales totals
@@ -66,6 +66,10 @@ const commissionsOf = (v) => {
   if (!Number.isInteger(t) || t < 0 || t > 1000) throw new HttpError(400, "Palier invalide (nombre de ventes par mois).");
   return { ...grid(v, DEFAULT_COMMISSIONS, ""), threshold: t, above: grid(v?.above, DEFAULT_ABOVE, " (palier 2)") };
 };
+const levelView = (sales) => {
+  const { levels: _l, ...rest } = pointLevelState(sales); // eslint-disable-line no-unused-vars
+  return rest;
+};
 const dateOrNull = (v) => {
   if (!v) return null;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(v))) throw new HttpError(400, "Date de fin invalide.");
@@ -99,6 +103,7 @@ async function list(res) {
     return {
       ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid,
       grid: commissionGrid(p), // { base, above, threshold }, defaults filled in
+      pointLevel: levelView(mine), // { level, points, monthBuyers, nextLevel, dropsAt, … }
       sales: mine.slice(0, 30).map(({ partner_id: _p, ...s }) => ({ ...s, points: s.points ?? pointsForPlan(s.plan_key || s.plan) })), // eslint-disable-line no-unused-vars
       referrals: { visits: refs.filter((r) => r.kind === "visit").length, signups: refs.filter((r) => r.kind === "signup").length },
     };
@@ -236,7 +241,8 @@ async function addSale(req, res, actor) {
     // Its bracket follows its rank among the partner's sales of that month.
     commission: commissionForPlan(partner, plan, (await salesInMonth(admin, partner.id, date ? `${date}T12:00:00Z` : new Date())) + 1),
     commission_currency: COMMISSION_CURRENCY,
-    points: pointsForPlan(plan),
+    // Points at the partner's level on that date.
+    points: pointsForNewSale(await partnerSalesHistory(admin, partner.id), { occurred_at: date ? `${date}T12:00:00Z` : new Date().toISOString(), buyer_user_id: buyer?.id || null, buyer_label: label || null, plan }),
     buyer_user_id: buyer?.id || null,
     ...(date ? { occurred_at: `${date}T12:00:00Z` } : {}),
   };

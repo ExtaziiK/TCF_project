@@ -3206,6 +3206,12 @@ function ActivePartners() {
                     <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> filleul{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
                     <span>Gains (Starter / Pro / Ultimate) : <strong className={c.text}>{gridSummary(g, dzd)}</strong></span>
                     <span>Points : <strong className="text-amber-600">{tot.points ?? 0} pts</strong>{tot.bonuses > 0 ? <> · {tot.bonuses} bonus ({dzd(tot.bonus)})</> : null} · prochain bonus dans {tot.pointsToNext ?? 500} pts</span>
+                    {p.pointLevel && (
+                      <span>
+                        Niveau de points : <strong className={c.text}>{p.pointLevel.level ? `Niveau ${p.pointLevel.level}` : "Départ"}</strong> ({p.pointLevel.points.Starter} / {p.pointLevel.points.Pro} / {p.pointLevel.points.Ultimate} pts) · ce mois-ci {p.pointLevel.monthBuyers} filleul{p.pointLevel.monthBuyers > 1 ? "s" : ""} acheteur{p.pointLevel.monthBuyers > 1 ? "s" : ""}
+                        {p.pointLevel.dropsAt ? ` · redescend sans achat avant le ${new Date(p.pointLevel.dropsAt).toLocaleDateString("fr-FR")}` : ""}
+                      </span>
+                    )}
                   </div>
                 )}
                 {(p.seats != null || p.access_until) && (

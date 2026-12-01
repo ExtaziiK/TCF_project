@@ -11,8 +11,10 @@ import { pathForRoute } from "@/constants/seo";
 // for a school, the seats of the agreement. Buyers are never named: a sale is a
 // date, a pass and an amount. Classes and student progress come next.
 
-// Same scale as POINTS in api/_lib/partners.js (shown, never computed here).
+// The start of the point ladder (POINT_LEVELS[0] in api/_lib/partners.js),
+// used only until the server's pointLevel arrives.
 const PLAN_POINTS = { Starter: 8, Pro: 15, Ultimate: 40 };
+const LEVEL_NAMES = ["Départ", "Niveau 1", "Niveau 2", "Niveau 3"];
 const KIND_TITLES = { school: "École / centre de langues", teacher: "Professeur de français", creator: "Créateur de contenu", other: "Partenaire" };
 const SOURCE_LABELS = { stripe: "Carte", dzd: "Virement" };
 const METHOD_LABELS = { bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
@@ -67,6 +69,9 @@ export function EspacePartenaire() {
   }
 
   const { partner: p, summary, sales, payouts, referrals, invites } = space;
+  // Point level: 0 = start, 1–3 = earned by filleuls who bought in one month.
+  const lvl = p.pointLevel || { level: 0, points: PLAN_POINTS, monthBuyers: 0, nextLevel: { level: 1, min: 10, missing: 10 } };
+  const ladder = p.pointLevels || [];
   // The referral link ties whoever signs up through it to this partner for
   // good (src/utils/referral.js); the code itself only matters to a buyer when
   // the partner gives a discount.
@@ -121,7 +126,7 @@ export function EspacePartenaire() {
                 <tbody>
                   {["Starter", "Pro", "Ultimate"].map((k) => (
                     <tr key={k}>
-                      <td className={`py-1 ${c.sub}`}>{k} <span className="text-[11px] font-semibold text-amber-600">+{PLAN_POINTS[k]} pts</span></td>
+                      <td className={`py-1 ${c.sub}`}>{k} <span className="text-[11px] font-semibold text-amber-600">+{lvl.points?.[k] ?? PLAN_POINTS[k]} pts</span></td>
                       <td className={`py-1 text-right font-display font-bold ${c.text}`}>{dzd(grid.base[k] ?? 0)}</td>
                       <td className="py-1 text-right font-display font-bold text-emerald-600">{dzd(grid.above[k] ?? 0)}</td>
                     </tr>
@@ -179,7 +184,7 @@ export function EspacePartenaire() {
               {/* Points: every pass earns some; every 500 reached is a 5 000 DA bonus. */}
               <Card className="p-5">
                 <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Star size={14} className="text-amber-500" /> {t("Vos points")}</p>
+                  <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Star size={14} className="text-amber-500" /> {t("Vos points")} <Pill tone={lvl.level ? "amber" : "slate"}>{t(LEVEL_NAMES[lvl.level] || "Départ")}</Pill></p>
                   <p className={`font-display font-extrabold text-xl ${c.text}`}>{totals.points ?? 0} <span className={`text-sm font-semibold ${c.faint}`}>pts</span></p>
                 </div>
                 {(() => {
@@ -197,9 +202,27 @@ export function EspacePartenaire() {
                   );
                 })()}
                 <p className={`mt-1 text-xs ${c.faint}`}>
-                  {t("Starter 8 pts · Pro 15 pts · Ultimate 40 pts.")}
+                  {t("À votre niveau :")} Starter {lvl.points?.Starter} pts · Pro {lvl.points?.Pro} pts · Ultimate {lvl.points?.Ultimate} pts.
                   {totals.bonuses > 0 && <> {t("Bonus déjà obtenus :")} <strong className={c.text}>{totals.bonuses}</strong> ({dzd(totals.bonus)}).</>}
                 </p>
+                {ladder.length > 0 && (
+                  <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {ladder.map((x) => (
+                      <div key={x.level} className={`px-3 py-2 rounded-xl border text-xs ${x.level === lvl.level ? "border-amber-500 bg-amber-500/10" : c.border}`}>
+                        <p className={`font-semibold ${x.level === lvl.level ? "text-amber-600" : c.text}`}>{t(LEVEL_NAMES[x.level])}</p>
+                        <p className={c.faint}>{x.min ? <>{x.min}+ {t("filleuls acheteurs / mois")}</> : t("au départ")}</p>
+                        <p className={`mt-0.5 font-mono2 ${c.sub}`}>{x.points.Starter} / {x.points.Pro} / {x.points.Ultimate}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className={`mt-3 text-sm ${c.sub}`}>
+                  {t("Ce mois-ci :")} <strong className={c.text}>{lvl.monthBuyers} {t(lvl.monthBuyers > 1 ? "filleuls acheteurs" : "filleul acheteur")}</strong>
+                  {lvl.nextLevel ? <> — {t("encore")} {lvl.nextLevel.missing} {t("pour le")} {t(LEVEL_NAMES[lvl.nextLevel.level])}.</> : <> — {t("niveau maximum atteint !")}</>}
+                </p>
+                {lvl.dropsAt && (
+                  <p className={`mt-1 text-xs ${c.faint}`}>{t("Votre niveau est conservé tant qu'un filleul achète au moins une fois tous les 3 mois : prochain achat avant le")} {date(lvl.dropsAt)}.</p>
+                )}
               </Card>
 
               {/* When the next payment comes, and the minimum that gates it

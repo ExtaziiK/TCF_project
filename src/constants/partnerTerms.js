@@ -17,7 +17,7 @@
 // Amounts per pass are NOT published (owner's choice): each partner's are set
 // at activation and shown in their space.
 
-export const PARTNER_TERMS_VERSION = "2026-11-30.3"; // .2: points (article 4); .3: monthly levels (article 4)
+export const PARTNER_TERMS_VERSION = "2026-11-30.4"; // .2: points; .3: monthly commission levels; .4: point levels (all article 4)
 export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
 
 // « Comment ça marche », in five steps.
@@ -59,6 +59,7 @@ export const PARTNER_TERMS_SECTIONS = [
       "Le montant gagné pour chaque forfait est fixé individuellement lors de l'activation de votre espace, et vous est communiqué par écrit. Il apparaît à tout moment dans votre espace partenaire, avec le détail de chaque vente.",
       "Ce montant peut être organisé en paliers selon le nombre de ventes réalisées dans le mois : au-delà d'un certain nombre de ventes, chaque nouvelle vente du mois vous rapporte un montant plus élevé. Le compte repart à zéro le 1er de chaque mois, et chaque vente garde le montant du palier dans lequel elle a été réalisée. Vos paliers sont indiqués dans votre espace partenaire.",
       "En plus de ce montant, chaque forfait acheté par un filleul vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.",
+      "Vos points augmentent avec votre activité. Lorsque, au cours d'un même mois, 10 filleuls différents achètent un forfait, vous passez au niveau 1 : 15 points pour un Starter, 20 pour un Pro, 45 pour un Ultimate. À 20 filleuls dans le mois, vous passez au niveau 2 (20 / 25 / 50) ; à 30, au niveau 3 (25 / 30 / 55). Le nouveau niveau s'applique dès la vente qui l'atteint et il est conservé les mois suivants. Sans aucun achat de vos filleuls pendant 3 mois, vous redescendez d'un niveau (le niveau 3 redescend au niveau 1), puis d'un niveau de plus tous les 3 mois sans achat.",
       "Nous pouvons faire évoluer votre rémunération pour l'avenir, après vous en avoir informé par email : les ventes déjà réalisées gardent le montant en vigueur au moment de l'achat. Un achat remboursé ou annulé ne donne lieu à aucune rémunération ; s'il avait déjà été compté, il est déduit de votre solde.",
     ],
   },

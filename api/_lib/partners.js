@@ -46,6 +46,88 @@ export const POINTS_PER_BONUS = 500;
 export const BONUS_AMOUNT = 5000;
 export const pointsForPlan = (label) => POINTS[planKey(label)] || 0;
 
+// Point levels (owner, 2026-11-30). A partner climbs by the number of
+// DIFFERENT filleuls who bought during one calendar month: 10 → level 1,
+// 20 → level 2, 30 → level 3 (jumping straight to the level reached). The sale
+// that reaches a level already earns its points. A level is kept from month to
+// month — the monthly count only decides whether to go UP — except after
+// INACTIVITY_MONTHS without any purchase: level 3 falls to level 1, level 2 to
+// 1, level 1 to the start, and each further INACTIVITY_MONTHS without a
+// purchase drops one more level. Level 0 is the start (POINTS).
+export const POINT_LEVELS = [
+  { level: 0, min: 0, points: POINTS },
+  { level: 1, min: 10, points: { Starter: 15, Pro: 20, Ultimate: 45 } },
+  { level: 2, min: 20, points: { Starter: 20, Pro: 25, Ultimate: 50 } },
+  { level: 3, min: 30, points: { Starter: 25, Pro: 30, Ultimate: 55 } },
+];
+export const INACTIVITY_MONTHS = 3;
+
+const addMonths = (iso, n) => {
+  const d = new Date(iso);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + n, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()));
+};
+// One step down after a long silence: 3 → 1, 2 → 1, 1 → 0.
+const stepDown = (level) => (level === 3 ? 1 : Math.max(0, level - 1));
+const levelReached = (buyers) => POINT_LEVELS.reduce((l, x) => (buyers >= x.min ? x.level : l), 0);
+
+// The partner's point level through their sales, oldest first. Each sale gets
+// `level` (the level its points were earned at); the result also says where
+// the partner stands at `until`: their level, this month's buyers, the next
+// level's threshold and when the level would drop without a new purchase.
+// A sale's buyer is buyer_user_id (else its label, else the sale itself).
+export function pointLevelState(sales = [], until = new Date()) {
+  const sorted = [...sales].sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+  let level = 0;
+  let last = null;
+  let month = null;
+  let buyers = new Set();
+  const decay = (at, lvl) => {
+    if (!last) return lvl;
+    let steps = 0;
+    while (addMonths(last, INACTIVITY_MONTHS * (steps + 1)) <= new Date(at)) steps++;
+    for (let i = 0; i < steps; i++) lvl = stepDown(lvl);
+    return lvl;
+  };
+  const levels = [];
+  for (const sale of sorted) {
+    level = decay(sale.occurred_at, level);
+    const m = String(sale.occurred_at).slice(0, 7);
+    if (m !== month) { month = m; buyers = new Set(); }
+    buyers.add(sale.buyer_user_id || sale.buyer_label || sale.id || sale.external_id || `${levels.length}`);
+    level = Math.max(level, levelReached(buyers.size));
+    levels.push({ sale, level });
+    last = sale.occurred_at;
+  }
+  const now = new Date(until);
+  const current = decay(now.toISOString(), level);
+  const thisMonth = now.toISOString().slice(0, 7);
+  const monthBuyers = month === thisMonth ? buyers.size : 0;
+  const next = POINT_LEVELS.find((x) => x.level === current + 1) || null;
+  return {
+    levels,
+    level: current,
+    points: POINT_LEVELS[current].points,
+    monthBuyers,
+    nextLevel: next ? { level: next.level, min: next.min, missing: Math.max(0, next.min - monthBuyers) } : null,
+    lastPurchaseAt: last,
+    dropsAt: last && current > 0 ? addMonths(last, INACTIVITY_MONTHS).toISOString() : null,
+  };
+}
+
+// The points a new sale earns, given the partner's previous sales.
+export function pointsForNewSale(previousSales, sale) {
+  const { levels } = pointLevelState([...previousSales, sale], sale.occurred_at);
+  const mine = levels.find((x) => x.sale === sale);
+  const key = planKey(sale.plan_key || sale.plan);
+  return key ? POINT_LEVELS[mine?.level || 0].points[key] : 0;
+}
+
+// The partner's sales history, for their level (a few hundred rows at most).
+export async function partnerSalesHistory(admin, partnerId) {
+  const { data } = await admin.from("partner_sales").select("id, occurred_at, buyer_user_id, buyer_label, plan_key, plan").eq("partner_id", partnerId);
+  return data || [];
+}
+
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
 // "Starter" | "Pro" | "Ultimate" for a plan name as stored anywhere (legacy
@@ -148,7 +230,9 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
     // Its rank in the partner's month decides its bracket, frozen with the sale.
     const rank = (await salesInMonth(admin, partner.id, occurredAt || new Date())) + 1;
     const commission = commissionForPlan(partner, plan, rank);
-    const points = pointsForPlan(plan);
+    // Points follow the partner's level at the time of this sale.
+    const at = occurredAt || new Date().toISOString();
+    const points = pointsForNewSale(await partnerSalesHistory(admin, partner.id), { occurred_at: at, buyer_user_id: buyerUserId, plan });
     if (!commission && !points) return null;
 
     const { data: buyer } = await admin.auth.admin.getUserById(buyerUserId).catch(() => ({ data: null }));
@@ -166,7 +250,7 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
       commission_currency: COMMISSION_CURRENCY,
       points, // frozen at the time of sale, like the commission
       buyer_user_id: buyerUserId,
-      ...(occurredAt ? { occurred_at: occurredAt } : {}),
+      occurred_at: at, // the same instant its level and bracket were read at
     };
     let { data, error } = await admin.from("partner_sales").insert(row).select().single();
     // partner_sales.points arrives with 20261203_partner_terms.sql: never lose
@@ -302,6 +386,7 @@ const TEXT = {
     linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
     earn: (g) => `Vous gagnez **${g.base.Starter} DA** par forfait Starter, **${g.base.Pro} DA** par Pro et **${g.base.Ultimate} DA** par Ultimate pour vos ${g.threshold} premières ventes de chaque mois, puis **${g.above.Starter} DA**, **${g.above.Pro} DA** et **${g.above.Ultimate} DA** à partir de la ${g.threshold + 1}e vente du mois — sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
     points: "En plus, chaque forfait vous rapporte des points : **8** pour un Starter, **15** pour un Pro, **40** pour un Ultimate. Tous les **500 points**, vous recevez un **bonus de 5 000 DA**, ajouté à votre solde.",
+    levels: "Et plus vos filleuls sont nombreux, plus vos points augmentent : 10 filleuls acheteurs dans un même mois vous font passer au **niveau 1** (15 / 20 / 45 points), 20 au **niveau 2** (20 / 25 / 50), 30 au **niveau 3** (25 / 30 / 55).",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     terms: "Votre partenariat est régi par les conditions du programme partenaire, à retrouver à tout moment sur tcfpasserelle.com/programme-partenaire.",
@@ -318,6 +403,7 @@ const TEXT = {
     linkHow: (pct) => `Everyone who creates their account through this link is tied to you for good${pct ? `, and gets **${pct}% off** (code **` : ""}`,
     earn: (g) => `You earn **${g.base.Starter} DA** per Starter pass, **${g.base.Pro} DA** per Pro and **${g.base.Ultimate} DA** per Ultimate for your first ${g.threshold} sales each month, then **${g.above.Starter} DA**, **${g.above.Pro} DA** and **${g.above.Ultimate} DA** from sale ${g.threshold + 1} of the month — on every purchase these people make, for life. Your earnings are paid on the 28th of each month, once your balance reaches 5,000 DA.`,
     points: "On top of that, every pass earns you points: **8** for a Starter, **15** for a Pro, **40** for an Ultimate. Every **500 points**, you get a **5,000 DA bonus**, added to your balance.",
+    levels: "And the more referrals you have, the more points you earn: 10 referrals buying in the same month take you to **level 1** (15 / 20 / 45 points), 20 to **level 2** (20 / 25 / 50), 30 to **level 3** (25 / 30 / 55).",
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
     terms: "Your partnership is governed by the partner programme terms, available at any time at tcfpasserelle.com/programme-partenaire.",
@@ -360,7 +446,8 @@ export function acceptedEmail({ app, partner, message }) {
     ${para(T.linkHow(partner.discount_pct ? Number(partner.discount_pct) : null) + (partner.discount_pct ? `${partner.code}**).` : "."))}
     ${partner.discount_pct ? codeBox(partner.code) : ""}
     ${para(T.earn(formatGrid(commissionGrid(partner))))}
-    ${para(T.points)}` : ""}
+    ${para(T.points)}
+    ${para(T.levels)}` : ""}
     ${para(T.spaceHow(partner.email))}
     ${para(T.terms)}
     <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
