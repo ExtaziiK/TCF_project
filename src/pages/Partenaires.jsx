@@ -4,7 +4,7 @@ import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn } from "@/components/common";
 import { COUNTRIES } from "@/constants/exam";
 import { submitPartnerApplication } from "@/services/partnerService";
-import { PARTNER_TERMS_VERSION, PARTNER_PLANS, PARTNER_EARNINGS } from "@/constants/partnerTerms";
+import { PARTNER_TERMS_VERSION } from "@/constants/partnerTerms";
 import { pathForRoute } from "@/constants/seo";
 
 // « Devenir partenaire » — the one door for language schools, French teachers,
@@ -144,35 +144,12 @@ export function Partenaires() {
         })}
       </div>
 
-      {/* The standard amounts (published since 2026-12-01), with a link to the calculator. */}
-      <Card className="mb-8 p-5 md:p-6 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-8">
-        <div className="min-w-0">
-          <p className={`font-display font-extrabold text-lg flex items-center gap-2 ${c.text}`}><Coins size={18} className="text-blue-600 shrink-0" aria-hidden="true" /> {t("Jusqu'à 2 800 DA par forfait, à vie")}</p>
-          <p className={`mt-1 text-sm ${c.sub}`}>{t("Plus des points à chaque vente : 5 000 DA de bonus tous les 500 points. Payé le 28 de chaque mois.")}</p>
-        </div>
-        {/* Per pass: the amount for the month's first 10 sales, then from the 11th. */}
-        <table className={`text-sm lg:ml-auto shrink-0 rounded-xl border ${c.border} border-separate border-spacing-0 overflow-hidden`}>
-          <thead>
-            <tr className={`text-left text-xs ${c.faint}`}>
-              <th className="px-3 py-2 font-semibold">{t("Par forfait vendu")}</th>
-              <th className="px-3 py-2 font-semibold">{t("Ventes 1 à 10 du mois")}</th>
-              <th className="px-3 py-2 font-semibold">{t("À partir de la 11e vente")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {PARTNER_PLANS.map((k) => (
-              <tr key={k}>
-                <td className={`px-3 py-1.5 border-t ${c.border} font-semibold ${c.text}`}>{k}</td>
-                <td className={`px-3 py-1.5 border-t ${c.border} font-mono2 ${c.text}`}>{PARTNER_EARNINGS.base[k].toLocaleString("fr-FR")} DA</td>
-                <td className={`px-3 py-1.5 border-t ${c.border} font-mono2 font-bold text-emerald-600`}>{PARTNER_EARNINGS.above[k].toLocaleString("fr-FR")} DA</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        <a href={`${pathForRoute("partner-program")}#gains`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline shrink-0">
-          {t("Calculer mes gains")} <ArrowRight size={14} />
+      {/* Only a link to the calculator on /programme-partenaire (owner, 2026-12-01). */}
+      <div className="mb-8">
+        <a href={`${pathForRoute("partner-program")}#gains`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline">
+          <Coins size={16} aria-hidden="true" /> {t("Calculer mes gains")} <ArrowRight size={14} />
         </a>
-      </Card>
+      </div>
 
       <div className="grid md:grid-cols-5 gap-6 items-start">
         <Card className="md:col-span-3 min-w-0 p-6 md:p-7">
