@@ -17,7 +17,7 @@
 // Amounts per pass are NOT published (owner's choice): each partner's are set
 // at activation and shown in their space.
 
-export const PARTNER_TERMS_VERSION = "2026-11-30.4"; // .2: points; .3: monthly commission levels; .4: point levels (all article 4)
+export const PARTNER_TERMS_VERSION = "2026-11-30.5"; // .2: points; .3: monthly commission levels; .4: point levels (all article 4); .5: « filleul » → « inscrit »
 export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
 
 // « Comment ça marche », in five steps.
@@ -25,7 +25,7 @@ export const PARTNER_STEPS = [
   { t: "Vous postulez", d: "Remplissez le formulaire « Devenir partenaire » et choisissez le mot qui formera votre lien de parrainage." },
   { t: "Nous faisons connaissance", d: "Notre équipe vous recontacte sous 48 h, par email ou WhatsApp, pour un court rendez-vous." },
   { t: "Votre espace est activé", d: "Vous recevez votre lien de parrainage et l'accès à votre espace partenaire, avec la rémunération convenue pour chaque forfait." },
-  { t: "Vos filleuls s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie, plus des points : 5 000 DA de bonus tous les 500 points." },
+  { t: "Vos inscrits s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre inscrit. Chacun de ses achats vous rapporte, à vie, plus des points : 5 000 DA de bonus tous les 500 points." },
   { t: "Vous êtes payé le 28", d: "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA." },
 ];
 
@@ -45,21 +45,21 @@ export const PARTNER_TERMS_SECTIONS = [
     ],
   },
   {
-    t: "3. Votre lien de parrainage et vos filleuls",
+    t: "3. Votre lien de parrainage et vos inscrits",
     p: [
       "Votre lien de parrainage (par exemple tcfpasserelle.com/?ref=VOTRECODE) est mémorisé pendant 60 jours sur l'appareil de la personne qui l'ouvre.",
-      "Devient votre filleul : toute personne qui crée son compte après avoir ouvert votre lien, toute personne que vous invitez depuis votre espace et qui active son compte, ainsi que toute personne déjà inscrite qui n'a jamais payé d'abonnement et qui ouvre votre lien.",
-      "Un compte ne peut être rattaché qu'à un seul partenaire : le premier qui l'a amené. Ne deviennent pas vos filleuls les personnes qui ont déjà payé un abonnement avant d'ouvrir votre lien, ni votre propre compte : vos achats personnels ne vous rapportent rien.",
+      "Devient votre inscrit : toute personne qui crée son compte après avoir ouvert votre lien, toute personne que vous invitez depuis votre espace et qui active son compte, ainsi que toute personne déjà inscrite qui n'a jamais payé d'abonnement et qui ouvre votre lien.",
+      "Un compte ne peut être rattaché qu'à un seul partenaire : le premier qui l'a amené. Ne deviennent pas vos inscrits les personnes qui ont déjà payé un abonnement avant d'ouvrir votre lien, ni votre propre compte : vos achats personnels ne vous rapportent rien.",
     ],
   },
   {
     t: "4. Votre rémunération",
     p: [
-      "Vous êtes récompensé pour chaque forfait (Starter, Pro ou Ultimate) acheté par vos filleuls, par carte bancaire ou en dinars, et ce pour tous leurs achats, aussi longtemps que votre partenariat est actif.",
+      "Vous êtes récompensé pour chaque forfait (Starter, Pro ou Ultimate) acheté par vos inscrits, par carte bancaire ou en dinars, et ce pour tous leurs achats, aussi longtemps que votre partenariat est actif.",
       "Le montant gagné pour chaque forfait est fixé individuellement lors de l'activation de votre espace, et vous est communiqué par écrit. Il apparaît à tout moment dans votre espace partenaire, avec le détail de chaque vente.",
       "Ce montant peut être organisé en paliers selon le nombre de ventes réalisées dans le mois : au-delà d'un certain nombre de ventes, chaque nouvelle vente du mois vous rapporte un montant plus élevé. Le compte repart à zéro le 1er de chaque mois, et chaque vente garde le montant du palier dans lequel elle a été réalisée. Vos paliers sont indiqués dans votre espace partenaire.",
-      "En plus de ce montant, chaque forfait acheté par un filleul vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.",
-      "Vos points augmentent avec votre activité. Lorsque, au cours d'un même mois, 10 filleuls différents achètent un forfait, vous passez au niveau 1 : 15 points pour un Starter, 20 pour un Pro, 45 pour un Ultimate. À 20 filleuls dans le mois, vous passez au niveau 2 (20 / 25 / 50) ; à 30, au niveau 3 (25 / 30 / 55). Le nouveau niveau s'applique dès la vente qui l'atteint et il est conservé les mois suivants. Sans aucun achat de vos filleuls pendant 3 mois, vous redescendez d'un niveau (le niveau 3 redescend au niveau 1), puis d'un niveau de plus tous les 3 mois sans achat.",
+      "En plus de ce montant, chaque forfait acheté par un inscrit vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.",
+      "Vos points augmentent avec votre activité. Lorsque, au cours d'un même mois, 10 inscrits différents achètent un forfait, vous passez au niveau 1 : 15 points pour un Starter, 20 pour un Pro, 45 pour un Ultimate. À 20 inscrits dans le mois, vous passez au niveau 2 (20 / 25 / 50) ; à 30, au niveau 3 (25 / 30 / 55). Le nouveau niveau s'applique dès la vente qui l'atteint et il est conservé les mois suivants. Sans aucun achat de vos inscrits pendant 3 mois, vous redescendez d'un niveau (le niveau 3 redescend au niveau 1), puis d'un niveau de plus tous les 3 mois sans achat.",
       "Nous pouvons faire évoluer votre rémunération pour l'avenir, après vous en avoir informé par email : les ventes déjà réalisées gardent le montant en vigueur au moment de l'achat. Un achat remboursé ou annulé ne donne lieu à aucune rémunération ; s'il avait déjà été compté, il est déduit de votre solde.",
     ],
   },
@@ -77,13 +77,13 @@ export const PARTNER_TERMS_SECTIONS = [
       "Vous présentez TCF Passerelle de façon honnête et exacte. Vous ne promettez jamais un score, un niveau, un visa ou une admission, et vous ne laissez pas entendre que TCF Passerelle est affilié à France Éducation international, à IRCC ou à un centre d'examen officiel : ce n'est pas le cas.",
       "Sur les réseaux sociaux, vous signalez clairement le partenariat (par exemple « partenariat » ou « #pub »).",
       "Vous n'envoyez pas de messages non sollicités en masse (spam), vous n'invitez que des personnes qui ont accepté de recevoir l'invitation, et vous n'utilisez pas le nom TCF Passerelle dans des publicités payantes sans notre accord écrit.",
-      "Toute manœuvre visant à obtenir une rémunération indue (faux comptes, achats pour soi-même par personne interposée, filleuls fictifs) est interdite.",
+      "Toute manœuvre visant à obtenir une rémunération indue (faux comptes, achats pour soi-même par personne interposée, inscrits fictifs) est interdite.",
     ],
   },
   {
     t: "7. Données personnelles",
     p: [
-      "Dans votre espace, vous voyez de vos filleuls uniquement leur prénom et l'initiale de leur nom, ainsi que les forfaits achetés et ce qu'ils vous ont rapporté. Vous ne recevez ni leur adresse email, ni leurs résultats, ni leurs coordonnées de paiement.",
+      "Dans votre espace, vous voyez de vos inscrits uniquement leur prénom et l'initiale de leur nom, ainsi que les forfaits achetés et ce qu'ils vous ont rapporté. Vous ne recevez ni leur adresse email, ni leurs résultats, ni leurs coordonnées de paiement.",
       "Les adresses que vous saisissez pour inviter des élèves servent uniquement à leur envoyer l'invitation. Nous traitons vos propres données (identité, coordonnées, coordonnées de versement) pour gérer votre partenariat, conformément à notre politique de confidentialité.",
     ],
   },

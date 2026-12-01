@@ -2930,7 +2930,7 @@ function ActivatePanel({ app, onDone, onCancel }) {
         <>
           <p className={`text-xs ${c.sub}`}>Lien de parrainage : <span className="font-mono2 font-bold">…/?ref={app.desired_code}</span>. Chaque personne qui crée son compte par ce lien est rattachée au partenaire pour toujours.</p>
           <GridEditor value={grid} onChange={setGrid} />
-          <label className="text-xs block"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise pour ses filleuls (%) — facultatif</span>
+          <label className="text-xs block"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise pour ses inscrits (%) — facultatif</span>
             <input type="number" min={1} max={100} value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="Vide = pas de remise" className={inp} disabled={!!app.code_created_at} />
           </label>
           {app.code_created_at && <p className={`text-xs ${c.faint}`}>Le code existe déjà dans Stripe : sa remise ne change pas ici (Tarifs → Promos).</p>}
@@ -3070,7 +3070,7 @@ function CreatePartnerPanel({ onDone, onCancel }) {
       {withCode && (
         <>
           <GridEditor value={grid} onChange={setGrid} />
-          <label className="text-xs block max-w-[14rem]"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise filleuls (%)</span><input type="number" min={1} max={100} value={f.discount} onChange={set("discount")} placeholder="vide = aucune" className={inp} /></label>
+          <label className="text-xs block max-w-[14rem]"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise inscrits (%)</span><input type="number" min={1} max={100} value={f.discount} onChange={set("discount")} placeholder="vide = aucune" className={inp} /></label>
         </>
       )}
       {school && (
@@ -3203,12 +3203,12 @@ function ActivePartners() {
 
                 {p.code && (
                   <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
-                    <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> filleul{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
+                    <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> inscrit{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
                     <span>Gains (Starter / Pro / Ultimate) : <strong className={c.text}>{gridSummary(g, dzd)}</strong></span>
                     <span>Points : <strong className="text-amber-600">{tot.points ?? 0} pts</strong>{tot.bonuses > 0 ? <> · {tot.bonuses} bonus ({dzd(tot.bonus)})</> : null} · prochain bonus dans {tot.pointsToNext ?? 500} pts</span>
                     {p.pointLevel && (
                       <span>
-                        Niveau de points : <strong className={c.text}>{p.pointLevel.level ? `Niveau ${p.pointLevel.level}` : "Départ"}</strong> ({p.pointLevel.points.Starter} / {p.pointLevel.points.Pro} / {p.pointLevel.points.Ultimate} pts) · ce mois-ci {p.pointLevel.monthBuyers} filleul{p.pointLevel.monthBuyers > 1 ? "s" : ""} acheteur{p.pointLevel.monthBuyers > 1 ? "s" : ""}
+                        Niveau de points : <strong className={c.text}>{p.pointLevel.level ? `Niveau ${p.pointLevel.level}` : "Départ"}</strong> ({p.pointLevel.points.Starter} / {p.pointLevel.points.Pro} / {p.pointLevel.points.Ultimate} pts) · ce mois-ci {p.pointLevel.monthBuyers} inscrit{p.pointLevel.monthBuyers > 1 ? "s" : ""} acheteur{p.pointLevel.monthBuyers > 1 ? "s" : ""}
                         {p.pointLevel.dropsAt ? ` · redescend sans achat avant le ${new Date(p.pointLevel.dropsAt).toLocaleDateString("fr-FR")}` : ""}
                       </span>
                     )}
@@ -3295,7 +3295,7 @@ function ActivePartners() {
 
                 {sale?.id === p.id && (
                   <div className={`mt-3 p-3 rounded-xl border ${c.border} space-y-2`}>
-                    <p className={`text-xs font-semibold ${c.sub}`}>Vente oubliée (par exemple un filleul qui a acheté avant d'être rattaché) : créditée au barème actuel du partenaire.</p>
+                    <p className={`text-xs font-semibold ${c.sub}`}>Vente oubliée (par exemple un inscrit qui a acheté avant d'être rattaché) : créditée au barème actuel du partenaire.</p>
                     <div className="flex items-end gap-2 flex-wrap">
                       <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Forfait</span>
                         <select value={sale.plan} onChange={(e) => setSale({ ...sale, plan: e.target.value })} className={inp}>

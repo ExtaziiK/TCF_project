@@ -277,7 +277,7 @@ test("Abir: 12 Pro sales in December earn 10 × 1 000 + 2 × 1 200, and January 
   assert.equal(admin.db.partner_sales.at(-1).commission, 1000, "a new month starts again at level 1");
 });
 
-// Point levels: different filleuls buying within one month lift the level.
+// Point levels: different inscrits buying within one month lift the level.
 const sale = (day, buyer, plan = "Pro") => ({ occurred_at: `${day}T10:00:00Z`, buyer_user_id: buyer, plan_key: plan });
 const month = (ym, n, from = 0) => Array.from({ length: n }, (_, i) => sale(`${ym}-${String(i + 1).padStart(2, "0")}`, `u${from + i}`));
 

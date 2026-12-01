@@ -49,7 +49,7 @@ export const CODE_RE = /^[A-Z0-9]{4,15}$/;
 // tests/partner-application.test.mjs checks they match). An application must
 // have accepted exactly this version: a page left open across a change of
 // terms is asked to reload rather than recorded against the wrong text.
-export const PARTNER_TERMS_VERSION = "2026-11-30.4";
+export const PARTNER_TERMS_VERSION = "2026-11-30.5";
 
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const orNull = (v) => (v ? v : null);

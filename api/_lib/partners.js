@@ -47,7 +47,7 @@ export const BONUS_AMOUNT = 5000;
 export const pointsForPlan = (label) => POINTS[planKey(label)] || 0;
 
 // Point levels (owner, 2026-11-30). A partner climbs by the number of
-// DIFFERENT filleuls who bought during one calendar month: 10 → level 1,
+// DIFFERENT inscrits who bought during one calendar month: 10 → level 1,
 // 20 → level 2, 30 → level 3 (jumping straight to the level reached). The sale
 // that reaches a level already earns its points. A level is kept from month to
 // month — the monthly count only decides whether to go UP — except after
@@ -386,7 +386,7 @@ const TEXT = {
     linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
     earn: (g) => `Vous gagnez **${g.base.Starter} DA** par forfait Starter, **${g.base.Pro} DA** par Pro et **${g.base.Ultimate} DA** par Ultimate pour vos ${g.threshold} premières ventes de chaque mois, puis **${g.above.Starter} DA**, **${g.above.Pro} DA** et **${g.above.Ultimate} DA** à partir de la ${g.threshold + 1}e vente du mois — sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
     points: "En plus, chaque forfait vous rapporte des points : **8** pour un Starter, **15** pour un Pro, **40** pour un Ultimate. Tous les **500 points**, vous recevez un **bonus de 5 000 DA**, ajouté à votre solde.",
-    levels: "Et plus vos filleuls sont nombreux, plus vos points augmentent : 10 filleuls acheteurs dans un même mois vous font passer au **niveau 1** (15 / 20 / 45 points), 20 au **niveau 2** (20 / 25 / 50), 30 au **niveau 3** (25 / 30 / 55).",
+    levels: "Et plus vos inscrits sont nombreux, plus vos points augmentent : 10 inscrits acheteurs dans un même mois vous font passer au **niveau 1** (15 / 20 / 45 points), 20 au **niveau 2** (20 / 25 / 50), 30 au **niveau 3** (25 / 30 / 55).",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     terms: "Votre partenariat est régi par les conditions du programme partenaire, à retrouver à tout moment sur tcfpasserelle.com/programme-partenaire.",

@@ -69,7 +69,7 @@ export function EspacePartenaire() {
   }
 
   const { partner: p, summary, sales, payouts, referrals, invites } = space;
-  // Point level: 0 = start, 1–3 = earned by filleuls who bought in one month.
+  // Point level: 0 = start, 1–3 = earned by inscrits who bought in one month.
   const lvl = p.pointLevel || { level: 0, points: PLAN_POINTS, monthBuyers: 0, nextLevel: { level: 1, min: 10, missing: 10 } };
   const ladder = p.pointLevels || [];
   // The referral link ties whoever signs up through it to this partner for
@@ -140,7 +140,7 @@ export function EspacePartenaire() {
                   ? <> — {t("encore")} {grid.threshold - salesThisMonth} {t("avant le palier 2.")}</>
                   : <> — <strong className="text-emerald-600">{t("palier 2 atteint !")}</strong></>}
               </p>
-              <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.")}</p>
+              <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos inscrits, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.")}</p>
             </Card>
           </div>
         ) : p.kind === "school" ? (
@@ -156,11 +156,11 @@ export function EspacePartenaire() {
         <div className={`${p.code || p.kind === "school" ? "lg:col-span-2" : "lg:col-span-3"} min-w-0 space-y-5`}>
           {p.code && (
             <>
-              {/* Who opened the link, who became a « filleul », who bought. */}
+              {/* Who opened the link, who became a « inscrit », who bought. */}
               <div className="grid grid-cols-3 gap-3">
                 {[
                   [Link2, t("Visites via votre lien"), referrals?.visits ?? 0],
-                  [Users, t("Filleuls"), referrals?.signups ?? 0],
+                  [Users, t("Inscrits"), referrals?.signups ?? 0],
                   [TrendingUp, t("Ventes"), totals.sales],
                 ].map(([Icon, label, value]) => (
                   <Card key={label} className="p-4 min-w-0">
@@ -210,18 +210,18 @@ export function EspacePartenaire() {
                     {ladder.map((x) => (
                       <div key={x.level} className={`px-3 py-2 rounded-xl border text-xs ${x.level === lvl.level ? "border-amber-500 bg-amber-500/10" : c.border}`}>
                         <p className={`font-semibold ${x.level === lvl.level ? "text-amber-600" : c.text}`}>{t(LEVEL_NAMES[x.level])}</p>
-                        <p className={c.faint}>{x.min ? <>{x.min}+ {t("filleuls acheteurs / mois")}</> : t("au départ")}</p>
+                        <p className={c.faint}>{x.min ? <>{x.min}+ {t("inscrits acheteurs / mois")}</> : t("au départ")}</p>
                         <p className={`mt-0.5 font-mono2 ${c.sub}`}>{x.points.Starter} / {x.points.Pro} / {x.points.Ultimate}</p>
                       </div>
                     ))}
                   </div>
                 )}
                 <p className={`mt-3 text-sm ${c.sub}`}>
-                  {t("Ce mois-ci :")} <strong className={c.text}>{lvl.monthBuyers} {t(lvl.monthBuyers > 1 ? "filleuls acheteurs" : "filleul acheteur")}</strong>
+                  {t("Ce mois-ci :")} <strong className={c.text}>{lvl.monthBuyers} {t(lvl.monthBuyers > 1 ? "inscrits acheteurs" : "inscrit acheteur")}</strong>
                   {lvl.nextLevel ? <> — {t("encore")} {lvl.nextLevel.missing} {t("pour le")} {t(LEVEL_NAMES[lvl.nextLevel.level])}.</> : <> — {t("niveau maximum atteint !")}</>}
                 </p>
                 {lvl.dropsAt && (
-                  <p className={`mt-1 text-xs ${c.faint}`}>{t("Votre niveau est conservé tant qu'un filleul achète au moins une fois tous les 3 mois : prochain achat avant le")} {date(lvl.dropsAt)}.</p>
+                  <p className={`mt-1 text-xs ${c.faint}`}>{t("Votre niveau est conservé tant qu'un inscrit achète au moins une fois tous les 3 mois : prochain achat avant le")} {date(lvl.dropsAt)}.</p>
                 )}
               </Card>
 
@@ -244,7 +244,7 @@ export function EspacePartenaire() {
             <Card className="p-7 text-center">
               <TrendingUp size={28} className="text-blue-600 mx-auto" />
               <p className={`mt-3 font-display font-bold ${c.text}`}>{t("Aucune vente pour l'instant")}</p>
-              <p className={`mt-1 text-sm ${c.sub}`}>{t("Partagez votre lien : chaque forfait acheté par vos filleuls apparaîtra ici, avec ce qu'il vous rapporte.")}</p>
+              <p className={`mt-1 text-sm ${c.sub}`}>{t("Partagez votre lien : chaque forfait acheté par vos inscrits apparaîtra ici, avec ce qu'il vous rapporte.")}</p>
             </Card>
           )}
 
@@ -290,7 +290,7 @@ export function EspacePartenaire() {
                 {sales.slice(0, 50).map((s, i) => (
                   <div key={i} className="flex items-center gap-3 py-2 text-sm flex-wrap">
                     <span className={`w-28 shrink-0 ${c.sub}`}>{date(s.occurred_at)}</span>
-                    <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || t("Un filleul")}</span>
+                    <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || t("Un inscrit")}</span>
                     <span className={c.sub}>{s.plan_key || s.plan || t("Abonnement")}</span>
                     <Pill tone="slate">{t(SOURCE_LABELS[s.source] || s.source)}</Pill>
                     <span className="w-14 text-right text-xs font-semibold text-amber-600">+{s.points ?? 0} pts</span>
