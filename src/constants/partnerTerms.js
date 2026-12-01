@@ -14,19 +14,60 @@
 // The numbers here are the code's: payout on the 28th, 5 000 DA minimum
 // (api/_lib/partners.js PAYOUT_DAY / PAYOUT_MINIMUM), referral remembered 60
 // days (src/utils/referral.js), new accounts = created in the last 7 days.
-// Amounts per pass are NOT published (owner's choice): each partner's are set
-// at activation and shown in their space.
+// The standard amounts ARE published on the page (owner, 2026-12-01, to
+// advertise the programme): PARTNER_EARNINGS below. A partner's own amounts can
+// still differ — set at activation, confirmed in writing, shown in their space —
+// which is why the binding article 4 keeps « fixé individuellement ».
 
 export const PARTNER_TERMS_VERSION = "2026-11-30.5"; // .2: points; .3: monthly commission levels; .4: point levels (all article 4); .5: « filleul » → « inscrit »
 export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
 
+// The standard earnings, as published on /programme-partenaire and /partenaires.
+// Same numbers as api/_lib/partners.js (DEFAULT_COMMISSIONS, DEFAULT_ABOVE,
+// DEFAULT_THRESHOLD, POINT_LEVELS, POINTS_PER_BONUS, BONUS_AMOUNT, PAYOUT_*,
+// INACTIVITY_MONTHS); tests/partner-application.test.mjs checks they match.
+export const PARTNER_PLANS = ["Starter", "Pro", "Ultimate"];
+export const PARTNER_EARNINGS = {
+  base: { Starter: 500, Pro: 1000, Ultimate: 2500 },
+  above: { Starter: 600, Pro: 1200, Ultimate: 2800 },
+  threshold: 10,
+  pointLevels: [
+    { level: 0, min: 0, points: { Starter: 8, Pro: 15, Ultimate: 40 } },
+    { level: 1, min: 10, points: { Starter: 15, Pro: 20, Ultimate: 45 } },
+    { level: 2, min: 20, points: { Starter: 20, Pro: 25, Ultimate: 50 } },
+    { level: 3, min: 30, points: { Starter: 25, Pro: 30, Ultimate: 55 } },
+  ],
+  pointsPerBonus: 500,
+  bonus: 5000,
+  payoutDay: 28,
+  payoutMinimum: 5000,
+  inactivityMonths: 3,
+};
+
+// One month for a new partner: `sales` passes of `plan`, each bought by a
+// different inscrit. Same rules as the server (commissionForPlan with the
+// sale's rank in the month, pointsForNewSale): the 11th sale and up earn the
+// higher amount, and a points level applies from the sale that reaches it.
+export function simulatePartnerMonth(plan, sales, E = PARTNER_EARNINGS) {
+  let money = 0;
+  let points = 0;
+  let level = 0;
+  for (let i = 1; i <= sales; i++) {
+    money += (i > E.threshold ? E.above : E.base)[plan];
+    level = E.pointLevels.reduce((l, x) => (i >= x.min ? Math.max(l, x.level) : l), level);
+    points += E.pointLevels[level].points[plan];
+  }
+  const bonuses = Math.floor(points / E.pointsPerBonus);
+  return { money, points, level, bonuses, bonus: bonuses * E.bonus, total: money + bonuses * E.bonus };
+}
+
 // « Comment ça marche », in five steps.
 export const PARTNER_STEPS = [
-  { t: "Vous postulez", d: "Remplissez le formulaire « Devenir partenaire » et choisissez le mot qui formera votre lien de parrainage." },
+  { t: "Vous postulez", d: "Remplissez le formulaire « Devenir partenaire » et choisissez le mot qui formera votre lien de parrainage. C'est gratuit et sans engagement." },
   { t: "Nous faisons connaissance", d: "Notre équipe vous recontacte sous 48 h, par email ou WhatsApp, pour un court rendez-vous." },
-  { t: "Votre espace est activé", d: "Vous recevez votre lien de parrainage et l'accès à votre espace partenaire, avec la rémunération convenue pour chaque forfait." },
-  { t: "Vos inscrits s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre inscrit. Chacun de ses achats vous rapporte, à vie, plus des points : 5 000 DA de bonus tous les 500 points." },
-  { t: "Vous êtes payé le 28", d: "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA." },
+  { t: "Votre espace est activé", d: "Vous recevez votre lien de parrainage, l'accès à votre espace partenaire et vos montants par forfait, confirmés par écrit." },
+  { t: "Vos inscrits s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez par email, devient votre inscrit. Chacun de ses achats vous rapporte des dinars et des points, à vie." },
+  { t: "Vous êtes payé le 28", d: "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA. En dessous, ils sont reportés au mois suivant." },
 ];
 
 export const PARTNER_TERMS_SECTIONS = [

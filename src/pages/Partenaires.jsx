@@ -1,18 +1,18 @@
 import { useState } from "react";
-import { CheckCircle2, ArrowRight, XCircle, School, Video, Handshake, Check, GraduationCap, ChevronDown } from "lucide-react";
+import { CheckCircle2, ArrowRight, XCircle, School, Video, Handshake, Check, GraduationCap, ChevronDown, Coins } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn } from "@/components/common";
 import { COUNTRIES } from "@/constants/exam";
 import { submitPartnerApplication } from "@/services/partnerService";
-import { PARTNER_TERMS_VERSION } from "@/constants/partnerTerms";
+import { PARTNER_TERMS_VERSION, PARTNER_PLANS, PARTNER_EARNINGS } from "@/constants/partnerTerms";
 import { pathForRoute } from "@/constants/seo";
 
 // « Devenir partenaire » — the one door for language schools, French teachers,
 // content creators and any other partnership. Each application lands in
 // Administration → Partenaires and in the team's mailbox (api/_lib/public/
 // partner.js); the next step is a meeting, so the page names what a partner
-// gets without quoting the terms — those are agreed case by case and confirmed
-// in writing before a code goes live.
+// gets and the standard amounts (published since 2026-12-01); a partner's own
+// amounts are confirmed in writing before a code goes live.
 
 // The lists below mirror api/_lib/public/partner.js (the server drops anything else).
 const TESTS = ["TCF Canada", "TCF tout public", "TCF Québec", "TEF", "DELF / DALF"];
@@ -37,7 +37,7 @@ const KINDS = [
     title: "Professeurs de français",
     points: [
       "Un lien de parrainage à votre nom pour vos élèves",
-      "Une commission en dinars sur chaque forfait acheté par vos inscrits, à vie",
+      "De 500 à 2 800 DA sur chaque forfait acheté par vos inscrits, à vie",
       "Des points à chaque vente : 5 000 DA de bonus tous les 500 points",
       "Un accès Premium offert pour préparer vos cours",
     ],
@@ -47,7 +47,7 @@ const KINDS = [
     title: "Créateurs de contenu",
     points: [
       "Un lien de parrainage à votre nom pour votre audience",
-      "Une commission en dinars sur chaque forfait acheté par vos inscrits, à vie",
+      "De 500 à 2 800 DA sur chaque forfait acheté par vos inscrits, à vie",
       "Des points à chaque vente : 5 000 DA de bonus tous les 500 points",
       "Un accès Premium offert pour tester la plateforme",
     ],
@@ -66,8 +66,9 @@ const KINDS = [
 const FAQ = [
   ["Faut-il déjà utiliser TCF Passerelle ?", "Non. Vous pouvez essayer gratuitement les trois premiers quiz de chaque épreuve avant de nous écrire."],
   ["Est-ce payant pour moi ?", "Non. Devenir partenaire est gratuit et sans engagement."],
-  ["Comment est fixée ma rémunération ?", "Vous gagnez un montant fixe en dinars sur chaque forfait (Starter, Pro ou Ultimate) acheté par les personnes que vous amenez, et ce à vie. Les montants sont confirmés par écrit lors du rendez-vous."],
-  ["Comment suis-je payé ?", "Chaque mois, par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Votre espace partenaire montre ce que vous avez gagné et ce qui vous a été versé."],
+  ["Combien vais-je gagner ?", "Pour chaque forfait acheté par vos inscrits : 500 DA (Starter), 1 000 DA (Pro) ou 2 500 DA (Ultimate) pour les 10 premières ventes du mois, puis 600, 1 200 ou 2 800 DA à partir de la 11e. Ces montants vous sont versés à vie, sur chaque achat. Vos montants sont confirmés par écrit à l'activation de votre espace."],
+  ["À quoi servent les points ?", "Chaque vente vous rapporte aussi des points : 8, 15 ou 40 au départ, et jusqu'à 25, 30 ou 55 selon votre niveau. Tous les 500 points, vous recevez un bonus de 5 000 DA, en plus de vos gains."],
+  ["Comment suis-je payé ?", "Le 28 de chaque mois, par virement bancaire ou par BaridiMob / CCP, selon votre préférence, dès que votre solde atteint 5 000 DA (sinon, il est reporté au mois suivant). Votre espace partenaire montre ce que vous avez gagné et ce qui vous a été versé."],
   ["Puis-je être en dehors du Canada ?", "Oui. Nos candidats se préparent depuis l'Algérie, le Maroc, la Tunisie, l'Afrique de l'Ouest, la France et le Canada."],
   ["Comment cela fonctionne-t-il pour une école ?", "Vos élèves reçoivent un accès groupé. Vous gérez vos enseignants et vos élèves, et un espace enseignant vous permettra de suivre la progression de chacun."],
 ];
@@ -142,6 +143,25 @@ export function Partenaires() {
           );
         })}
       </div>
+
+      {/* The standard amounts (published since 2026-12-01), with a link to the calculator. */}
+      <Card className="mb-8 p-5 md:p-6 flex flex-col lg:flex-row lg:items-center gap-4 lg:gap-8">
+        <div className="min-w-0">
+          <p className={`font-display font-extrabold text-lg flex items-center gap-2 ${c.text}`}><Coins size={18} className="text-blue-600 shrink-0" aria-hidden="true" /> {t("Jusqu'à 2 800 DA par forfait, à vie")}</p>
+          <p className={`mt-1 text-sm ${c.sub}`}>{t("Plus des points à chaque vente : 5 000 DA de bonus tous les 500 points. Payé le 28 de chaque mois.")}</p>
+        </div>
+        <div className="flex flex-wrap gap-2 lg:ml-auto">
+          {PARTNER_PLANS.map((k) => (
+            <span key={k} className={`px-3 py-2 rounded-xl border text-sm ${c.border}`}>
+              <span className={`font-semibold ${c.text}`}>{k}</span>{" "}
+              <span className={`font-mono2 ${c.sub}`}>{PARTNER_EARNINGS.base[k].toLocaleString("fr-FR")} → <span className="text-emerald-600 font-bold">{PARTNER_EARNINGS.above[k].toLocaleString("fr-FR")} DA</span></span>
+            </span>
+          ))}
+        </div>
+        <a href={`${pathForRoute("partner-program")}#gains`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline shrink-0">
+          {t("Calculer mes gains")} <ArrowRight size={14} />
+        </a>
+      </Card>
 
       <div className="grid md:grid-cols-5 gap-6 items-start">
         <Card className="md:col-span-3 min-w-0 p-6 md:p-7">

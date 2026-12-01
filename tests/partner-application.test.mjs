@@ -117,3 +117,34 @@ test("admin: a payout month and a partner code are checked by their real pattern
   assert.ok(!PARTNER_CODE_RE.test("ab"));
   assert.ok(!PARTNER_CODE_RE.test("ABIR 10"));
 });
+
+test("published partner earnings match the server's, and the calculator matches its rules", async () => {
+  const P = await import("../api/_lib/partners.js");
+  const { PARTNER_EARNINGS: E, PARTNER_PLANS, simulatePartnerMonth } = await import("../src/constants/partnerTerms.js");
+  assert.deepEqual(E.base, P.DEFAULT_COMMISSIONS);
+  assert.deepEqual(E.above, P.DEFAULT_ABOVE);
+  assert.equal(E.threshold, P.DEFAULT_THRESHOLD);
+  assert.deepEqual(E.pointLevels, P.POINT_LEVELS);
+  assert.equal(E.pointsPerBonus, P.POINTS_PER_BONUS);
+  assert.equal(E.bonus, P.BONUS_AMOUNT);
+  assert.equal(E.payoutDay, P.PAYOUT_DAY);
+  assert.equal(E.payoutMinimum, P.PAYOUT_MINIMUM);
+  assert.equal(E.inactivityMonths, P.INACTIVITY_MONTHS);
+  for (const plan of PARTNER_PLANS) {
+    for (const n of [1, 9, 10, 11, 19, 20, 25, 30, 40]) {
+      const sales = [];
+      let money = 0, points = 0;
+      for (let i = 1; i <= n; i++) {
+        const sale = { occurred_at: new Date(Date.UTC(2026, 11, 1, 0, i)).toISOString(), buyer_user_id: `u${i}`, plan_key: plan };
+        money += P.commissionForPlan({}, plan, i);
+        points += P.pointsForNewSale(sales, sale);
+        sales.push(sale);
+      }
+      const sim = simulatePartnerMonth(plan, n);
+      assert.equal(sim.money, money, `${plan} × ${n} money`);
+      assert.equal(sim.points, points, `${plan} × ${n} points`);
+    }
+  }
+  // Worked example: 12 Pro → 10 × 1 000 + 2 × 1 200; 9 × 15 + 3 × 20 points.
+  assert.deepEqual(simulatePartnerMonth("Pro", 12), { money: 12400, points: 195, level: 1, bonuses: 0, bonus: 0, total: 12400 });
+});
