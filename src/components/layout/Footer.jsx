@@ -3,7 +3,7 @@ import { useApp } from "@/context/AppContext";
 import { RouteLink, SocialLinks } from "@/components/common";
 import { CONTACT_EMAIL } from "@/constants/social";
 import { Logo } from "@/components/layout/Logo";
-import { canAccess, ROLES } from "@/auth/rbac";
+import { canAccess, ROLES, isStaff } from "@/auth/rbac";
 import { openConsent } from "@/services/consentService";
 
 // The site footer. Its columns follow the navigation as it now stands — the
@@ -20,7 +20,7 @@ const COLS = [
   { h: "Épreuves", links: [["Compréhension orale", "listening"], ["Compréhension écrite", "reading"], ["Expression écrite", "writing"], ["Expression orale", "speaking"], ["TCF blanc", "mocks"]] },
   { h: "Exercices", links: [["La dictée", "dictee"], ["Vocabulaire", "vocabulary"], ["Grammaire", "grammar"], ["Conjugaison", "conjugation"], ["Carnet d'erreurs", "carnet", true], ["Révision", "revision", true]] },
   { h: "Ressources", links: [["Guide de l'examen", "guide"], ["Calculateur TCF → NCLC", "calculator"], ["Sujets du mois", "sujets-actualite"], ["Blog", "blog"], ["FAQ", "faq"]] },
-  { h: "Passerelle", links: [["À propos", "about"], ["Avis", "avis"], ["Tarifs", "pricing"], ["Devenir partenaire", "partenaires"], ["Contact", "contact"]] },
+  { h: "Passerelle", links: [["À propos", "about"], ["Avis", "avis"], ["Tarifs", "pricing"], ["Devenir partenaire", "partenaires", false, { staffOnly: true, isNew: true }], ["Contact", "contact"]] },
 ];
 
 // A flat Canadian flag, as in the landing page's collage.
@@ -70,8 +70,14 @@ export function Footer() {
           <div key={col.h}>
             <h3 className={`text-sm font-bold mb-4 ${c.text}`}>{t(col.h)}</h3>
             <ul className="space-y-2.5">
-              {col.links.filter(([, r, gated]) => !gated || canAccess(role, r)).map(([l, r]) => (
-                <li key={l}><RouteLink r={r} className={`text-sm ${c.sub} hover:text-blue-600 transition-colors link-anim`}>{t(l)}</RouteLink></li>
+              {/* A 4th element { staffOnly, isNew }: staffOnly hides a page not
+                  launched yet from everyone but admins and owners (the page
+                  itself still opens by its link); isNew adds a flashing label. */}
+              {col.links.filter(([, r, gated, opt]) => (!gated || canAccess(role, r)) && (!opt?.staffOnly || isStaff(role))).map(([l, r, , opt]) => (
+                <li key={l}>
+                  <RouteLink r={r} className={`text-sm ${c.sub} hover:text-blue-600 transition-colors link-anim`}>{t(l)}</RouteLink>
+                  {opt?.isNew && <span className="new-flash ml-1.5 align-middle inline-block rounded-full bg-rose-600 text-white px-1.5 text-[10px] leading-[16px] font-bold uppercase tracking-wide">{t("Nouveau")}</span>}
+                </li>
               ))}
             </ul>
           </div>
