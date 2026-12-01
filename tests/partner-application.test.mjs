@@ -106,3 +106,14 @@ test("an application must accept the published partner terms, in their current v
   assert.equal(row.terms_version, published);
   assert.ok(Date.parse(row.terms_accepted_at));
 });
+
+test("admin: a payout month and a partner code are checked by their real patterns", async () => {
+  // The month check once lost its backslashes and refused every « Payer le solde ».
+  const { PERIOD_RE, PARTNER_CODE_RE } = await import("../api/_lib/admin/partners.js");
+  assert.ok(PERIOD_RE.test("2026-12"));
+  assert.ok(!PERIOD_RE.test("dddd-dd"));
+  assert.ok(!PERIOD_RE.test("2026-1"));
+  assert.ok(PARTNER_CODE_RE.test("ABIR"));
+  assert.ok(!PARTNER_CODE_RE.test("ab"));
+  assert.ok(!PARTNER_CODE_RE.test("ABIR 10"));
+});

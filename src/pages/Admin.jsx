@@ -5,7 +5,7 @@ import {
   Mail, Archive, RotateCcw, CloudOff, ExternalLink, Settings2, Gauge,
   Ticket, Plus, Inbox, ListChecks, Trophy, BarChart3, Megaphone, Save, Bold, Italic, Underline, ChevronUp, ChevronDown, ChevronRight,
   Radio, Clock, Globe, Eye, EyeOff, Link2, MapPin, Monitor, RefreshCw, Smartphone, Coins, LogOut, Quote,
-  Wallet, Reply, Send, CornerDownRight, Gift, Copy, BadgeCheck, Laptop, Handshake, School, Video, GraduationCap,
+  Wallet, Reply, Send, CornerDownRight, Gift, Copy, BadgeCheck, Laptop, Handshake, School, Video, GraduationCap, Download, UserPlus,
 } from "lucide-react";
 import { listPartnerApplications, updatePartnerApplication, deletePartnerApplication, PARTNER_STATUSES } from "@/services/partnerService";
 import { useApp } from "@/context/AppContext";
@@ -31,7 +31,7 @@ import {
   listPromoCodes, createPromoCode, togglePromoCode, deletePromoCode,
   listGiftLinks, createGiftLink, toggleGiftLink, deleteGiftLink,
   listPassPrices, setPassPrice,
-  listPartners, activatePartner, declinePartner, recordPartnerPayout, updatePartner,
+  listPartners, activatePartner, declinePartner, recordPartnerPayout, updatePartner, createPartner, addPartnerSale, deletePartnerSale,
 } from "@/services/adminService";
 import { getLaunchDiscount, setLaunchDiscount, getHomeTestimonials, setHomeTestimonials, getWelcomeOffer, setWelcomeOffer, getSiteTheme, setSiteTheme } from "@/services/settingsService";
 import { SITE_THEMES } from "@/constants/siteThemes";
@@ -2965,6 +2965,103 @@ function DeclinePanel({ app, onDone, onCancel }) {
 const PAYOUT_MINIMUM = 5000; // = PAYOUT_MINIMUM in api/_lib/partners.js
 const monthLabel = (ym) => new Date(`${ym}-01T12:00:00`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
 
+// Payouts as a CSV for the accounts: Excel-friendly (BOM, « ; » separator).
+function exportPayoutsCsv(partners, month) {
+  const rows = [["Date du versement", "Mois", "Partenaire", "Email", "Code", "Montant (DA)", "Moyen", "Note"]];
+  let total = 0;
+  for (const p of partners) {
+    for (const x of p.payouts || []) {
+      const day = String(x.paid_at).slice(0, 10);
+      if (month !== "all" && day.slice(0, 7) !== month) continue;
+      total += Number(x.amount) || 0;
+      rows.push([day, x.period || day.slice(0, 7), p.name, p.email, p.code || "", x.amount, PAYOUT_LABELS[x.method] || "", x.note || ""]);
+    }
+  }
+  rows.sort((a, b) => (a[0] === "Date du versement" ? -1 : b[0] === "Date du versement" ? 1 : a[0].localeCompare(b[0])));
+  rows.push(["", "", "Total", "", "", total, "", ""]);
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const csv = "\ufeff" + rows.map((r) => r.map(cell).join(";")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `versements-partenaires-${month === "all" ? "tous" : month}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// « Créer un partenaire »: someone recruited directly, activated in one step
+// (api/_lib/admin/partners.js, action "create"). Same terms as an activation.
+function CreatePartnerPanel({ onDone, onCancel }) {
+  const { c, notify } = useApp();
+  const [f, setF] = useState({ kind: "teacher", name: "", email: "", phone: "", organisation: "", code: "", discount: "", seats: "", until: "", ...Object.fromEntries(Object.entries(PLAN_COMMISSIONS).map(([k, v]) => [`r${k}`, String(v)])) });
+  const [message, setMessage] = useState(PARTNER_MESSAGES.fr.accepted);
+  const [sendEmail, setSendEmail] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const set = (k) => (e) => { setF({ ...f, [k]: e.target.value }); setError(""); };
+  const inp = `w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-blue-600 ${c.inputCls}`;
+  const withCode = ["teacher", "creator"].includes(f.kind);
+  const school = f.kind === "school";
+
+  const go = async () => {
+    setBusy(true);
+    const r = await createPartner({
+      kind: f.kind, name: f.name, email: f.email, phone: f.phone || null, organisation: f.organisation || null,
+      ...(withCode ? { code: f.code, discountPct: f.discount === "" ? null : Number(f.discount), commissions: { Starter: Number(f.rStarter), Pro: Number(f.rPro), Ultimate: Number(f.rUltimate) } } : {}),
+      ...(school ? { seats: f.seats === "" ? null : Number(f.seats), accessUntil: f.until || null } : {}),
+      message, sendEmail,
+    });
+    setBusy(false);
+    if (!r.ok) return setError(r.error || "Création refusée.");
+    notify(r.data.emailed ? "Partenaire créé, email de bienvenue envoyé." : "Partenaire créé.");
+    onDone();
+  };
+
+  return (
+    <Card className="p-5 space-y-3 !border-blue-600/40 border-2">
+      <p className={`font-semibold ${c.text}`}>Créer un partenaire</p>
+      <div className="grid sm:grid-cols-3 gap-3">
+        <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Type</span>
+          <select value={f.kind} onChange={set("kind")} className={inp}>
+            {Object.entries(PARTNER_KINDS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+        </label>
+        <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Nom *</span><input value={f.name} onChange={set("name")} className={inp} /></label>
+        <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Email (sa connexion) *</span><input type="email" value={f.email} onChange={set("email")} className={inp} /></label>
+        <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>WhatsApp</span><input value={f.phone} onChange={set("phone")} placeholder="+213…" className={inp} /></label>
+        {(school || f.kind === "other") && <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Établissement / organisme</span><input value={f.organisation} onChange={set("organisation")} className={inp} /></label>}
+        {withCode && <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Code du lien * (…/?ref=CODE)</span><input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) })} placeholder="ABIR" className={`${inp} font-mono2`} /></label>}
+      </div>
+      {withCode && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          {Object.keys(PLAN_COMMISSIONS).map((k) => (
+            <label key={k} className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>{k} (DA)</span><input type="number" min={0} step={50} value={f[`r${k}`]} onChange={set(`r${k}`)} className={inp} /></label>
+          ))}
+          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise filleuls (%)</span><input type="number" min={1} max={100} value={f.discount} onChange={set("discount")} placeholder="vide = aucune" className={inp} /></label>
+        </div>
+      )}
+      {school && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Places élèves</span><input type="number" min={0} value={f.seats} onChange={set("seats")} className={inp} /></label>
+          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Accès jusqu'au</span><input type="date" value={f.until} onChange={set("until")} className={inp} /></label>
+        </div>
+      )}
+      <label className={`flex items-center gap-2 text-sm ${c.sub}`}>
+        <input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} className="accent-blue-600" />
+        Envoyer l'email de bienvenue (lien, gains, accès à l'espace, conditions du programme)
+      </label>
+      {sendEmail && <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={2} maxLength={4000} className={inp} />}
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+      <div className="flex gap-2">
+        <Btn small icon={UserPlus} disabled={busy} onClick={go}>{busy ? "Création…" : "Créer et activer"}</Btn>
+        <Btn small variant="ghost" onClick={onCancel}>Annuler</Btn>
+      </div>
+    </Card>
+  );
+}
+
 function ActivePartners() {
   const { c, notify } = useApp();
   const [partners, setPartners] = useState(null);
@@ -2973,6 +3070,9 @@ function ActivePartners() {
   const [settle, setSettle] = useState(null); // « Payer le solde »: { id, amount, method, note }
   const [pay, setPay] = useState(null); // free payout: { id, amount, method, note }
   const [rates, setRates] = useState(null); // { id, Starter, Pro, Ultimate }
+  const [creating, setCreating] = useState(false); // « Créer un partenaire » panel
+  const [sale, setSale] = useState(null); // « Ajouter une vente »: { id, plan, source, buyerEmail, buyerName, amount, date, note }
+  const [exportMonth, setExportMonth] = useState("all");
 
   const load = () => listPartners().then((r) => {
     if (r.ok) { setPartners(r.data.partners); setError(null); }
@@ -2982,14 +3082,27 @@ function ActivePartners() {
 
   const saveSettle = async () => {
     const period = new Date().toISOString().slice(0, 7); // the month the payout is made in
-    const r = await recordPartnerPayout({ partnerId: settle.id, amount: Number(settle.amount), currency: "DZD", period, method: settle.method || null, note: settle.note || null });
-    notify(r.ok ? "Versement enregistré : le partenaire le voit dans son espace." : r.error || "Enregistrement refusé.");
+    const r = await recordPartnerPayout({ partnerId: settle.id, amount: Number(settle.amount), currency: "DZD", period, method: settle.method || null, note: settle.note || null, notify: settle.notify !== false });
+    notify(!r.ok ? r.error || "Enregistrement refusé." : r.data.emailed ? "Versement enregistré, email « Versement effectué » envoyé." : "Versement enregistré : le partenaire le voit dans son espace.");
     if (r.ok) { setSettle(null); load(); }
   };
   const savePayout = async () => {
-    const r = await recordPartnerPayout({ partnerId: pay.id, amount: Number(pay.amount), currency: "DZD", method: pay.method || null, note: pay.note || null });
-    notify(r.ok ? "Versement enregistré." : r.error || "Enregistrement refusé.");
+    const r = await recordPartnerPayout({ partnerId: pay.id, amount: Number(pay.amount), currency: "DZD", method: pay.method || null, note: pay.note || null, notify: pay.notify !== false });
+    notify(!r.ok ? r.error || "Enregistrement refusé." : r.data.emailed ? "Versement enregistré, email envoyé au partenaire." : "Versement enregistré.");
     if (r.ok) { setPay(null); load(); }
+  };
+  const saveSale = async () => {
+    const r = await addPartnerSale({ partnerId: sale.id, plan: sale.plan, source: sale.source, buyerEmail: sale.buyerEmail || null, buyerName: sale.buyerName || null, amount: sale.amount === "" ? null : Number(sale.amount), date: sale.date || null, note: sale.note || null });
+    if (!r.ok) return notify(r.error || "Ajout refusé.");
+    notify(r.data.buyerFound ? (r.data.attached ? "Vente ajoutée ; l'acheteur est désormais rattaché à ce partenaire." : "Vente ajoutée ; l'acheteur reste rattaché à un autre partenaire pour ses prochains achats.") : "Vente ajoutée.");
+    setSale(null);
+    load();
+  };
+  const removeSale = async (id) => {
+    if (!window.confirm("Supprimer cette vente ajoutée à la main ?")) return;
+    const r = await deletePartnerSale(id);
+    notify(r.ok ? "Vente supprimée." : r.error || "Suppression refusée.");
+    load();
   };
   const patch = async (partnerId, body, msg) => {
     const r = await updatePartner({ partnerId, ...body });
@@ -3015,14 +3128,27 @@ function ActivePartners() {
   const carriedTotal = dues.filter((d) => d > 0 && d < PAYOUT_MINIMUM).reduce((n, d) => n + d, 0);
   const nextPayout = partners?.[0]?.summary?.totals?.nextPayout;
 
+  const payoutMonths = [...new Set((partners || []).flatMap((p) => (p.payouts || []).map((x) => String(x.paid_at).slice(0, 7))))].sort().reverse();
+
   return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 flex-wrap">
+        {!creating && <Btn small icon={UserPlus} onClick={() => setCreating(true)}>Créer un partenaire</Btn>}
+        <span className="flex-1" />
+        <select value={exportMonth} onChange={(e) => setExportMonth(e.target.value)} className={inp} aria-label="Mois à exporter">
+          <option value="all">Tous les versements</option>
+          {payoutMonths.map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+        </select>
+        <Btn small variant="ghost" icon={Download} disabled={!payoutMonths.length} onClick={() => exportPayoutsCsv(partners || [], exportMonth)}>Exporter (CSV)</Btn>
+      </div>
+      {creating && <CreatePartnerPanel onDone={() => { setCreating(false); load(); }} onCancel={() => setCreating(false)} />}
     <Card className="p-6">
       {partners === null ? (
         <SkeletonRows n={3} className="h-24" />
       ) : error ? (
         <p className="text-sm text-rose-600">{error}</p>
       ) : partners.length === 0 ? (
-        <EmptyState icon={Handshake} title="Aucun partenaire actif." sub="Activez un espace depuis une demande, dans « Demandes »." />
+        <EmptyState icon={Handshake} title="Aucun partenaire actif." sub="Activez un espace depuis une demande, dans « Demandes », ou créez-en un directement." />
       ) : (
         <div className="space-y-3">
           <p className={`text-sm ${c.sub}`}>
@@ -3102,6 +3228,7 @@ function ActivePartners() {
                     <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant versé (DA)</span><input type="number" min={0} value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })} className={`${inp} w-32`} /></label>
                     <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(settle.method, (v) => setSettle({ ...settle, method: v }))}</label>
                     <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={settle.note} onChange={(e) => setSettle({ ...settle, note: e.target.value })} placeholder="ex. référence du virement" className={`${inp} w-full`} /></label>
+                    <label className={`flex items-center gap-1.5 text-xs ${c.sub}`}><input type="checkbox" checked={settle.notify !== false} onChange={(e) => setSettle({ ...settle, notify: e.target.checked })} className="accent-blue-600" /> Email « Versement effectué »</label>
                     <Btn small icon={Save} disabled={!(Number(settle.amount) > 0)} onClick={saveSettle}>Confirmer le versement</Btn>
                     <Btn small variant="ghost" onClick={() => setSettle(null)}>Annuler</Btn>
                   </div>
@@ -3119,10 +3246,41 @@ function ActivePartners() {
                             <span className={c.sub}>{s.plan_key || s.plan || "—"}</span>
                             <span className="w-14 text-right text-xs font-semibold text-amber-600">+{s.points ?? 0} pts</span>
                             <span className="w-24 text-right font-semibold text-emerald-600">+{dzd(s.commission)}</span>
+                            {String(s.external_id || "").startsWith("manual:")
+                              ? <button onClick={() => removeSale(s.id)} className={`p-1 rounded-lg ${c.hoverSoft} text-rose-600`} aria-label="Supprimer cette vente ajoutée à la main" title="Ajoutée à la main — supprimer"><Trash2 size={13} /></button>
+                              : <span className="w-[21px]" />}
                           </div>
                         ))}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {sale?.id === p.id && (
+                  <div className={`mt-3 p-3 rounded-xl border ${c.border} space-y-2`}>
+                    <p className={`text-xs font-semibold ${c.sub}`}>Vente oubliée (par exemple un filleul qui a acheté avant d'être rattaché) : créditée au barème actuel du partenaire.</p>
+                    <div className="flex items-end gap-2 flex-wrap">
+                      <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Forfait</span>
+                        <select value={sale.plan} onChange={(e) => setSale({ ...sale, plan: e.target.value })} className={inp}>
+                          {["Starter", "Pro", "Ultimate"].map((k) => <option key={k} value={k}>{k} · +{dzd(r[k])}</option>)}
+                        </select>
+                      </label>
+                      <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Payé par</span>
+                        <select value={sale.source} onChange={(e) => setSale({ ...sale, source: e.target.value })} className={inp}>
+                          <option value="dzd">Dinars (BaridiMob / CCP)</option>
+                          <option value="stripe">Carte</option>
+                        </select>
+                      </label>
+                      <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Date</span><input type="date" value={sale.date} onChange={(e) => setSale({ ...sale, date: e.target.value })} className={inp} /></label>
+                      <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant payé</span><input type="number" min={0} value={sale.amount} onChange={(e) => setSale({ ...sale, amount: e.target.value })} placeholder="facultatif" className={`${inp} w-28`} /></label>
+                    </div>
+                    <div className="flex items-end gap-2 flex-wrap">
+                      <label className="text-xs flex-1 min-w-[180px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Email de l'acheteur</span><input value={sale.buyerEmail} onChange={(e) => setSale({ ...sale, buyerEmail: e.target.value })} placeholder="facultatif — le rattache au partenaire" className={`${inp} w-full`} /></label>
+                      <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Prénom affiché</span><input value={sale.buyerName} onChange={(e) => setSale({ ...sale, buyerName: e.target.value })} placeholder="ex. Imen B." className={`${inp} w-36`} /></label>
+                      <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={sale.note} onChange={(e) => setSale({ ...sale, note: e.target.value })} placeholder="ex. demande n° …" className={`${inp} w-full`} /></label>
+                      <Btn small icon={Save} onClick={saveSale}>Ajouter la vente</Btn>
+                      <Btn small variant="ghost" onClick={() => setSale(null)}>Annuler</Btn>
+                    </div>
                   </div>
                 )}
 
@@ -3141,6 +3299,7 @@ function ActivePartners() {
                     <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant (DA)</span><input type="number" min={0} value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} className={`${inp} w-28`} /></label>
                     <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(pay.method, (v) => setPay({ ...pay, method: v }))}</label>
                     <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={pay.note} onChange={(e) => setPay({ ...pay, note: e.target.value })} placeholder="ex. avance, ajustement" className={`${inp} w-full`} /></label>
+                    <label className={`flex items-center gap-1.5 text-xs ${c.sub}`}><input type="checkbox" checked={pay.notify !== false} onChange={(e) => setPay({ ...pay, notify: e.target.checked })} className="accent-blue-600" /> Prévenir le partenaire</label>
                     <Btn small icon={Save} disabled={!(Number(pay.amount) > 0)} onClick={savePayout}>Enregistrer</Btn>
                     <Btn small variant="ghost" onClick={() => setPay(null)}>Annuler</Btn>
                   </div>
@@ -3155,6 +3314,7 @@ function ActivePartners() {
                     }} className={chip}><Link2 size={12} /> Copier le lien</button>
                   )}
                   {p.code && rates?.id !== p.id && <button onClick={() => setRates({ id: p.id, Starter: r.Starter, Pro: r.Pro, Ultimate: r.Ultimate })} className={chip}>Modifier les gains</button>}
+                  {p.code && sale?.id !== p.id && <button onClick={() => setSale({ id: p.id, plan: "Pro", source: "dzd", buyerEmail: "", buyerName: "", amount: "", date: new Date().toISOString().slice(0, 10), note: "" })} className={chip}><Plus size={12} /> Ajouter une vente</button>}
                   {p.code && pay?.id !== p.id && <button onClick={() => setPay({ id: p.id, amount: "", method: "", note: "" })} className={chip}><Wallet size={12} /> Autre versement</button>}
                   <button onClick={() => patch(p.id, { status: p.status === "active" ? "paused" : "active" }, p.status === "active" ? "Partenaire mis en pause." : "Partenaire réactivé.")}
                     className={chip}>{p.status === "active" ? "Mettre en pause" : "Réactiver"}</button>
@@ -3165,6 +3325,7 @@ function ActivePartners() {
         </div>
       )}
     </Card>
+    </div>
   );
 }
 

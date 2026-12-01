@@ -1,10 +1,11 @@
+import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "../auth.js";
 import { HttpError } from "../groq.js";
-import { audit } from "./users.js";
+import { audit, listAllUsers } from "./users.js";
 import { createStripePromo } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
-import { acceptedEmail, declinedEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS, pointsForPlan } from "../partners.js";
+import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS, pointsForPlan, commissionForPlan, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY } from "../partners.js";
 
 // Partner programme, admin side (Administration → Partenaires):
 //   GET  /api/admin/partners                                   → { partners: [...] } with sales totals
@@ -12,6 +13,11 @@ import { acceptedEmail, declinedEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_K
 //   POST { action: "decline", applicationId, message, sendEmail }
 //   POST { action: "payout", partnerId, amount, currency?, method?, note?, period? }   (period YYYY-MM = « mois payé »)
 //   POST { action: "update", partnerId, commissions?, seats?, accessUntil?, status? }
+//   POST { action: "create", kind, name, email, phone?, organisation?, code?, discountPct?, commissions?, seats?, accessUntil?, message, sendEmail }
+//   POST { action: "add-sale", partnerId, plan, source, buyerEmail?, buyerName?, amount?, date?, note? }
+//   POST { action: "delete-sale", saleId }   (sales added by hand only)
+//
+// A payout emails the partner « Versement effectué » unless notify is false.
 //
 // Activating is what turns an application into a partner: for a teacher or a
 // creator, their chosen code becomes a live Stripe promotion code at the agreed
@@ -26,6 +32,9 @@ const admin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_S
 const CODE_KINDS = ["teacher", "creator"];
 const SCHOOL_KINDS = ["school"];
 const PAYOUT_METHODS = ["bank", "baridimob", "cash", "other"];
+export const PERIOD_RE = /^\d{4}-\d{2}$/;
+export const PARTNER_CODE_RE = /^[A-Z0-9]{4,15}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const pctOrNull = (v, { min = 0 } = {}) => {
   if (v === "" || v == null) return null;
   const n = Number(v);
@@ -93,6 +102,12 @@ async function activate(req, res, actor) {
   const b = req.body || {};
   const { data: app } = await admin.from("partner_applications").select("*").eq("id", String(b.applicationId || "")).maybeSingle();
   if (!app) throw new HttpError(404, "Demande introuvable.");
+  return res.status(200).json(await activateApplication(app, b, actor));
+}
+
+// Turns an application (from the form, or created by « Créer un partenaire »)
+// into a partner. Returns { ok, partner, emailed }.
+async function activateApplication(app, b, actor) {
   const { data: existing } = await admin.from("partners").select("id").eq("application_id", app.id).maybeSingle();
   if (existing) throw new HttpError(409, "Cette demande a déjà un espace partenaire.");
 
@@ -133,7 +148,106 @@ async function activate(req, res, actor) {
 
   const message = String(b.message || "").trim().slice(0, 4000);
   const emailed = b.sendEmail ? await sendTo(partner.email, acceptedEmail({ app, partner, message })) : false;
-  return res.status(200).json({ ok: true, partner, emailed });
+  return { ok: true, partner, emailed };
+}
+
+// « Créer un partenaire »: someone the owner recruited directly (WhatsApp, a
+// meeting) — no form to fill. An application is written for them anyway, as
+// accepted and marked as created by the admin, so every partner has one and
+// the activation path is the same. They have not ticked the terms: the welcome
+// email points to them, and the application says who created it.
+async function create(req, res, actor) {
+  const b = req.body || {};
+  const kind = ["school", "teacher", "creator", "other"].includes(b.kind) ? b.kind : null;
+  if (!kind) throw new HttpError(400, "Choisissez le type de partenaire.");
+  const name = String(b.name || "").trim().slice(0, 120);
+  const email = String(b.email || "").trim().toLowerCase().slice(0, 200);
+  if (!name) throw new HttpError(400, "Indiquez le nom du partenaire.");
+  if (!EMAIL_RE.test(email)) throw new HttpError(400, "Adresse email invalide.");
+  const code = CODE_KINDS.includes(kind) ? String(b.code || "").trim().toUpperCase() : null;
+  if (CODE_KINDS.includes(kind) && !PARTNER_CODE_RE.test(code)) throw new HttpError(400, "Code : 4 à 15 lettres ou chiffres, sans espace (il forme le lien ?ref=CODE).");
+  if (code) {
+    const [{ data: takenP }, { data: takenA }] = await Promise.all([
+      admin.from("partners").select("id").eq("code", code).maybeSingle(),
+      admin.from("partner_applications").select("id").eq("desired_code", code).neq("status", "declined").limit(1),
+    ]);
+    if (takenP || takenA?.length) throw new HttpError(409, "Ce code est déjà pris.");
+  }
+  const { data: dup } = await admin.from("partners").select("id").eq("email", email).maybeSingle();
+  if (dup) throw new HttpError(409, "Un partenaire existe déjà avec cette adresse.");
+
+  const { data: app, error } = await admin.from("partner_applications").insert({
+    kind, name, email,
+    phone: b.phone ? String(b.phone).trim().slice(0, 40) : null,
+    organisation: b.organisation ? String(b.organisation).trim().slice(0, 160) : null,
+    desired_code: code,
+    status: "accepted",
+    lang: b.lang === "en" ? "en" : "fr",
+    admin_notes: `Créé depuis l'administration par ${actor.email || "un admin"} le ${new Date().toISOString().slice(0, 10)}.`,
+  }).select().single();
+  if (error) throw new HttpError(502, `Partenaire non créé : ${error.message}`);
+  await audit(actor, "partner-create", email, { application: app.id, kind, code });
+  return res.status(200).json(await activateApplication(app, b, actor));
+}
+
+// « Ajouter une vente »: a purchase the automatic crediting missed — typically
+// a friend who bought before being tied to the partner. Credited at the
+// partner's current rate and points; the buyer, when found by email, is tied
+// to the partner from now on (unless they already have one).
+async function addSale(req, res, actor) {
+  const b = req.body || {};
+  const { data: partner } = await admin.from("partners").select("*").eq("id", String(b.partnerId || "")).maybeSingle();
+  if (!partner) throw new HttpError(404, "Partenaire introuvable.");
+  const plan = planKey(b.plan);
+  if (!plan) throw new HttpError(400, "Choisissez le forfait (Starter, Pro ou Ultimate).");
+  const source = b.source === "stripe" ? "stripe" : "dzd";
+  const date = b.date ? String(b.date) : null;
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new HttpError(400, "Date invalide.");
+
+  let buyer = null;
+  const buyerEmail = String(b.buyerEmail || "").trim().toLowerCase();
+  if (buyerEmail) {
+    if (!EMAIL_RE.test(buyerEmail)) throw new HttpError(400, "Adresse de l'acheteur invalide.");
+    buyer = (await listAllUsers()).find((u) => String(u.email || "").toLowerCase() === buyerEmail) || null;
+    if (!buyer) throw new HttpError(404, "Aucun compte avec cette adresse : laissez le champ vide et indiquez seulement le prénom.");
+    if (buyer.id === partner.user_id) throw new HttpError(400, "C'est le compte du partenaire lui-même : ses achats ne comptent pas.");
+  }
+  const label = String(b.buyerName || "").trim().slice(0, 60) || buyerLabel(buyer);
+  const attached = buyer ? await attachBuyer(admin, partner, buyer.id, "existing") : false;
+
+  const row = {
+    partner_id: partner.id,
+    source,
+    external_id: `manual:${crypto.randomUUID()}`,
+    amount: Math.max(0, Math.round((Number(b.amount) || 0) * 100) / 100),
+    currency: source === "stripe" ? "USD" : "DZD",
+    plan,
+    plan_key: plan,
+    buyer_label: label || null,
+    commission_pct: 0,
+    commission: commissionForPlan(partner, plan),
+    commission_currency: COMMISSION_CURRENCY,
+    points: pointsForPlan(plan),
+    buyer_user_id: buyer?.id || null,
+    ...(date ? { occurred_at: `${date}T12:00:00Z` } : {}),
+  };
+  const { data: sale, error } = await admin.from("partner_sales").insert(row).select().single();
+  if (error) throw new HttpError(502, error.message);
+  await audit(actor, "partner-add-sale", partner.email, { partner: partner.id, sale: sale.id, plan, buyer: buyer?.email || label || null, note: b.note ? String(b.note).slice(0, 200) : null });
+  return res.status(200).json({ ok: true, sale, attached, buyerFound: !!buyer });
+}
+
+// Removes a sale added by hand (a mistake). Automatic sales are never deleted
+// here: they mirror a real payment.
+async function deleteSale(req, res, actor) {
+  const id = String(req.body?.saleId || "");
+  const { data: sale } = await admin.from("partner_sales").select("id, partner_id, external_id, plan_key, commission").eq("id", id).maybeSingle();
+  if (!sale) throw new HttpError(404, "Vente introuvable.");
+  if (!String(sale.external_id).startsWith("manual:")) throw new HttpError(403, "Seules les ventes ajoutées à la main peuvent être supprimées.");
+  const { error } = await admin.from("partner_sales").delete().eq("id", id);
+  if (error) throw new HttpError(502, error.message);
+  await audit(actor, "partner-delete-sale", sale.partner_id, { sale: id, plan: sale.plan_key, commission: sale.commission });
+  return res.status(200).json({ ok: true });
 }
 
 async function decline(req, res, actor) {
@@ -154,7 +268,7 @@ async function payout(req, res, actor) {
   const currency = String(b.currency || "DZD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) throw new HttpError(400, "Devise invalide.");
   const period = b.period ? String(b.period) : null;
-  if (period && !/^d{4}-d{2}$/.test(period)) throw new HttpError(400, "Mois invalide.");
+  if (period && !PERIOD_RE.test(period)) throw new HttpError(400, "Mois invalide.");
   const row = {
     partner_id: String(b.partnerId || ""),
     amount: Math.round(amount * 100) / 100,
@@ -164,11 +278,27 @@ async function payout(req, res, actor) {
     period,
     created_by: actor.id,
   };
-  const { error } = await admin.from("partner_payouts").insert(row);
+  const { data: stored, error } = await admin.from("partner_payouts").insert(row).select().single();
   if (error?.code === "23505") throw new HttpError(409, "Un versement du solde a déjà été enregistré ce mois-ci pour ce partenaire : utilisez « Autre versement » pour un complément.");
   if (error) throw new HttpError(502, error.message);
   await audit(actor, "partner-payout", row.partner_id, { amount: row.amount, currency, method: row.method, period });
-  return res.status(200).json({ ok: true });
+
+  // « Versement effectué » to the partner, with the statement as it now stands.
+  let emailed = false;
+  if (b.notify !== false) {
+    const [{ data: partner }, { data: sales }, { data: payouts }] = await Promise.all([
+      admin.from("partners").select("*").eq("id", row.partner_id).maybeSingle(),
+      admin.from("partner_sales").select("*").eq("partner_id", row.partner_id),
+      admin.from("partner_payouts").select("*").eq("partner_id", row.partner_id),
+    ]);
+    if (partner) {
+      const { data: app } = partner.application_id
+        ? await admin.from("partner_applications").select("lang").eq("id", partner.application_id).maybeSingle()
+        : { data: null };
+      emailed = await sendTo(partner.email, payoutEmail({ partner, payout: stored, summary: salesSummary(sales || [], payouts || []), lang: app?.lang }));
+    }
+  }
+  return res.status(200).json({ ok: true, emailed });
 }
 
 async function update(req, res, actor) {
@@ -198,6 +328,9 @@ export default async function handler(req, res) {
       if (action === "decline") return await decline(req, res, actor);
       if (action === "payout") return await payout(req, res, actor);
       if (action === "update") return await update(req, res, actor);
+      if (action === "create") return await create(req, res, actor);
+      if (action === "add-sale") return await addSale(req, res, actor);
+      if (action === "delete-sale") return await deleteSale(req, res, actor);
       throw new HttpError(400, "Action inconnue.");
     }
     throw new HttpError(405, "Method not allowed");

@@ -221,3 +221,26 @@ test("each new sale stores its points, frozen like the commission", async () => 
   const sale = await creditPurchase(admin, { buyerUserId: "u-imen", source: "dzd", externalId: "dzd:p1", amount: 4000, currency: "DZD", plan: "Pro" });
   assert.equal(sale.points, 15);
 });
+
+test("« Versement effectué » says how much, how, which months, what remains and the points", async () => {
+  const { payoutEmail } = await import("../api/_lib/partners.js");
+  const sales = [
+    { occurred_at: "2026-10-10T10:00:00Z", plan_key: "Ultimate", commission: 2500, points: 40 },
+    { occurred_at: "2026-11-10T10:00:00Z", plan_key: "Ultimate", commission: 2500, points: 40 },
+    { occurred_at: "2026-11-20T10:00:00Z", plan_key: "Pro", commission: 1000, points: 15 },
+  ];
+  const payout = { amount: 5000, method: "baridimob", note: "REF123", paid_at: "2026-11-28T10:00:00Z" };
+  const summary = salesSummary(sales, [payout], new Date("2026-11-28T12:00:00Z"));
+  const { subject, html } = payoutEmail({ partner: { name: "Abir Kaci" }, payout, summary, lang: "fr" });
+  // French number formatting groups thousands with a narrow no-break space.
+  const plain = (x) => x.replace(/[  ]/g, " ");
+  const text = plain(html.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&#39;/g, "'")).replace(/\s+/g, " ");
+  assert.equal(plain(subject), "Versement effectué : 5 000 DA");
+  assert.match(text, /Bonjour Abir/);
+  assert.match(text, /5 000 DA par BaridiMob \/ CCP \(référence : REF123\)/);
+  assert.match(text, /octobre 2026, novembre 2026 \(en partie\)/);
+  assert.match(text, /Solde restant à recevoir : 1 000 DA — versé le 28 dès qu'il atteindra 5 000 DA/);
+  assert.match(text, /95 pts — encore 405 pts/);
+  const en = payoutEmail({ partner: { name: "Abir" }, payout, summary, lang: "en" });
+  assert.equal(plain(en.subject), "Payment sent: 5 000 DA");
+});

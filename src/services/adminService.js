@@ -372,7 +372,7 @@ export function declinePartner(payload) {
   return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "decline", ...payload }) });
 }
 
-// { partnerId, amount, currency, method?, note? }
+// { partnerId, amount, currency, method?, note?, period?, notify? } — notify:false skips the « Versement effectué » email
 export function recordPartnerPayout(payload) {
   return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "payout", ...payload }) });
 }
@@ -380,4 +380,19 @@ export function recordPartnerPayout(payload) {
 // { partnerId, commissionPct?, seats?, accessUntil?, status? }
 export function updatePartner(payload) {
   return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "update", ...payload }) });
+}
+
+// « Créer un partenaire »: { kind, name, email, phone?, organisation?, code?, discountPct?, commissions?, seats?, accessUntil?, message, sendEmail }
+export function createPartner(payload) {
+  return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "create", ...payload }) });
+}
+
+// « Ajouter une vente »: { partnerId, plan, source, buyerEmail?, buyerName?, amount?, date?, note? }
+export function addPartnerSale(payload) {
+  return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "add-sale", ...payload }) });
+}
+
+// Only for sales added by hand.
+export function deletePartnerSale(saleId) {
+  return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "delete-sale", saleId }) });
 }

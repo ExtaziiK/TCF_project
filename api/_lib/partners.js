@@ -260,6 +260,7 @@ const TEXT = {
     points: "En plus, chaque forfait vous rapporte des points : **8** pour un Starter, **15** pour un Pro, **40** pour un Ultimate. Tous les **500 points**, vous recevez un **bonus de 5 000 DA**, ajouté à votre solde.",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
+    terms: "Votre partenariat est régi par les conditions du programme partenaire, à retrouver à tout moment sur tcfpasserelle.com/programme-partenaire.",
     declinedSubject: "Votre demande de partenariat",
     replyHint: "Une question ? Répondez simplement à ce message.",
   },
@@ -275,6 +276,7 @@ const TEXT = {
     points: "On top of that, every pass earns you points: **8** for a Starter, **15** for a Pro, **40** for an Ultimate. Every **500 points**, you get a **5,000 DA bonus**, added to your balance.",
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
+    terms: "Your partnership is governed by the partner programme terms, available at any time at tcfpasserelle.com/programme-partenaire.",
     declinedSubject: "Your partnership application",
     replyHint: "Any questions? Just reply to this message.",
   },
@@ -309,6 +311,7 @@ export function acceptedEmail({ app, partner, message }) {
     ${para(T.earn(Object.fromEntries(Object.entries({ ...DEFAULT_COMMISSIONS, ...(partner.commissions || {}) }).map(([k, v]) => [k, Number(v).toLocaleString("fr-FR")]))))}
     ${para(T.points)}` : ""}
     ${para(T.spaceHow(partner.email))}
+    ${para(T.terms)}
     <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
     <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">${escapeHtml(T.replyHint)}</p>`);
   return { subject: T.acceptedSubject, html };
@@ -351,6 +354,48 @@ export function inviteEmail({ partner, email, link }) {
     ${para(`Ce lien n'est valable que peu de temps. S'il a expiré, ouvrez ${SITE.replace(/^https?:\/\//, "")}/connexion, cliquez sur « Mot de passe oublié » et saisissez cette adresse : **${email}**.`)}
     <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">Vous ne connaissez pas ${escapeHtml(who)} ? Ignorez simplement ce message : sans mot de passe choisi, le compte reste inactif.</p>`);
   return { subject: `${who} vous invite sur TCF Passerelle`, html };
+}
+
+// « Versement effectué »: sent when the owner records a payout (Administration
+// → Partenaires actifs). Proof for both sides: the amount, how it was paid,
+// which months it settles, what remains, and where the points stand.
+// `summary` is salesSummary() AFTER the payout; `payout` the row just stored.
+const METHOD_NAMES = {
+  fr: { bank: "virement bancaire", baridimob: "BaridiMob / CCP", cash: "espèces", other: "autre moyen" },
+  en: { bank: "bank transfer", baridimob: "BaridiMob / CCP", cash: "cash", other: "other means" },
+};
+export function payoutEmail({ partner, payout, summary, lang }) {
+  const en = lang === "en";
+  const locale = en ? "en-CA" : "fr-FR";
+  const dzd = (n) => `${Number(n).toLocaleString("fr-FR")} DA`;
+  const monthName = (ym) => new Date(`${ym}-01T12:00:00Z`).toLocaleDateString(locale, { month: "long", year: "numeric" });
+  const t = summary?.totals || {};
+  // The months this payout completed (or reached), oldest first.
+  const covered = (summary?.months || [])
+    .filter((m) => (m.settled && m.paidAt === payout.paid_at) || (!m.settled && m.paid > 0))
+    .map((m) => (m.settled ? monthName(m.month) : `${monthName(m.month)} (${en ? "partly" : "en partie"})`))
+    .reverse();
+  const method = METHOD_NAMES[en ? "en" : "fr"][payout.method] || null;
+  const lines = en ? [
+    `We have just paid you **${dzd(payout.amount)}**${method ? ` by ${method}` : ""}${payout.note ? ` (reference: ${payout.note})` : ""}.`,
+    covered.length ? `This payment covers: **${covered.join(", ")}**.` : "",
+    `Balance still to receive: **${dzd(t.due || 0)}**${(t.due || 0) > 0 && (t.due || 0) < PAYOUT_MINIMUM ? ` — paid on the 28th once it reaches ${dzd(PAYOUT_MINIMUM)}` : ""}.`,
+    `Your points: **${t.points || 0} pts** — ${t.pointsToNext ?? POINTS_PER_BONUS} more for your next ${dzd(BONUS_AMOUNT)} bonus.`,
+    "Every sale and every payment is detailed in your partner space.",
+  ] : [
+    `Nous venons de vous verser **${dzd(payout.amount)}**${method ? ` par ${method}` : ""}${payout.note ? ` (référence : ${payout.note})` : ""}.`,
+    covered.length ? `Ce versement couvre : **${covered.join(", ")}**.` : "",
+    `Solde restant à recevoir : **${dzd(t.due || 0)}**${(t.due || 0) > 0 && (t.due || 0) < PAYOUT_MINIMUM ? ` — versé le 28 dès qu'il atteindra ${dzd(PAYOUT_MINIMUM)}` : ""}.`,
+    `Vos points : **${t.points || 0} pts** — encore ${t.pointsToNext ?? POINTS_PER_BONUS} pts pour votre prochain bonus de ${dzd(BONUS_AMOUNT)}.`,
+    "Le détail de chaque vente et de chaque versement est dans votre espace partenaire.",
+  ];
+  const T = textFor(lang);
+  const html = signedLetter(SITE, `
+    <p style="margin:0 0 14px 0;">${escapeHtml(T.hello(firstName(partner.name)))}</p>
+    ${para(lines.filter(Boolean).join("\n\n"))}
+    <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
+    <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">${escapeHtml(T.replyHint)}</p>`);
+  return { subject: en ? `Payment sent: ${dzd(payout.amount)}` : `Versement effectué : ${dzd(payout.amount)}`, html };
 }
 
 // The prefilled messages the admin edits before sending.
