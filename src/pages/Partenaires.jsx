@@ -38,6 +38,7 @@ const KINDS = [
     points: [
       "Un lien de parrainage à votre nom pour vos élèves",
       "Une commission en dinars sur chaque forfait acheté par vos filleuls, à vie",
+      "Des points à chaque vente : 5 000 DA de bonus tous les 500 points",
       "Un accès Premium offert pour préparer vos cours",
     ],
   },
@@ -47,6 +48,7 @@ const KINDS = [
     points: [
       "Un lien de parrainage à votre nom pour votre audience",
       "Une commission en dinars sur chaque forfait acheté par vos filleuls, à vie",
+      "Des points à chaque vente : 5 000 DA de bonus tous les 500 points",
       "Un accès Premium offert pour tester la plateforme",
     ],
   },

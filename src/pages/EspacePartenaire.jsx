@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2, UserPlus, Send, RotateCcw, XCircle } from "lucide-react";
+import { Star, Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2, UserPlus, Send, RotateCcw, XCircle } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn, Pill } from "@/components/common";
 import { getPartnerSpace, invitePartnerUser } from "@/services/partnerService";
@@ -11,6 +11,8 @@ import { pathForRoute } from "@/constants/seo";
 // for a school, the seats of the agreement. Buyers are never named: a sale is a
 // date, a pass and an amount. Classes and student progress come next.
 
+// Same scale as POINTS in api/_lib/partners.js (shown, never computed here).
+const PLAN_POINTS = { Starter: 8, Pro: 15, Ultimate: 40 };
 const KIND_TITLES = { school: "École / centre de langues", teacher: "Professeur de français", creator: "Créateur de contenu", other: "Partenaire" };
 const SOURCE_LABELS = { stripe: "Carte", dzd: "Virement" };
 const METHOD_LABELS = { bank: "Virement bancaire", baridimob: "BaridiMob / CCP", cash: "Espèces", other: "Autre" };
@@ -107,7 +109,7 @@ export function EspacePartenaire() {
               <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Wallet size={14} /> {t("Vos gains par forfait")}</p>
               <dl className="mt-3 space-y-2.5 text-sm">
                 {["Starter", "Pro", "Ultimate"].map((k) => (
-                  <div key={k} className="flex justify-between gap-3"><dt className={c.sub}>{k}</dt><dd className={`font-display font-bold ${c.text}`}>{dzd(rates[k] ?? 0)}</dd></div>
+                  <div key={k} className="flex justify-between gap-3"><dt className={c.sub}>{k}</dt><dd className={`font-display font-bold ${c.text}`}>{dzd(rates[k] ?? 0)} <span className="text-xs font-semibold text-amber-600">+{PLAN_POINTS[k]} pts</span></dd></div>
                 ))}
               </dl>
               <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.")}</p>
@@ -141,7 +143,7 @@ export function EspacePartenaire() {
               </div>
               <div className="grid grid-cols-3 gap-3">
                 {[
-                  [Wallet, t("Gagné au total"), dzd(totals.commission), c.text],
+                  [Wallet, t("Gagné au total"), dzd(totals.earned ?? totals.commission), c.text],
                   [Check, t("Déjà reçu"), dzd(totals.paid), c.text],
                   [CalendarDays, t("À recevoir"), dzd(totals.due), totals.due > 0 ? "text-emerald-600" : c.text],
                 ].map(([Icon, label, value, tone]) => (
@@ -151,6 +153,32 @@ export function EspacePartenaire() {
                   </Card>
                 ))}
               </div>
+              {/* Points: every pass earns some; every 500 reached is a 5 000 DA bonus. */}
+              <Card className="p-5">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Star size={14} className="text-amber-500" /> {t("Vos points")}</p>
+                  <p className={`font-display font-extrabold text-xl ${c.text}`}>{totals.points ?? 0} <span className={`text-sm font-semibold ${c.faint}`}>pts</span></p>
+                </div>
+                {(() => {
+                  const per = totals.pointsPerBonus || 500;
+                  const inCycle = (totals.points ?? 0) % per;
+                  return (
+                    <>
+                      <div className={`mt-3 h-3 rounded-full overflow-hidden ${c.track}`} role="progressbar" aria-valuemin={0} aria-valuemax={per} aria-valuenow={inCycle}>
+                        <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-600 transition-all duration-700" style={{ width: `${Math.max(2, (inCycle / per) * 100)}%` }} />
+                      </div>
+                      <p className={`mt-2 text-sm ${c.sub}`}>
+                        {inCycle} / {per} pts — {t("encore")} <strong className={c.text}>{per - inCycle} pts</strong> {t("pour votre prochain bonus de")} <strong className="text-amber-600">{dzd(totals.bonusAmount || 5000)}</strong>.
+                      </p>
+                    </>
+                  );
+                })()}
+                <p className={`mt-1 text-xs ${c.faint}`}>
+                  {t("Starter 8 pts · Pro 15 pts · Ultimate 40 pts.")}
+                  {totals.bonuses > 0 && <> {t("Bonus déjà obtenus :")} <strong className={c.text}>{totals.bonuses}</strong> ({dzd(totals.bonus)}).</>}
+                </p>
+              </Card>
+
               {/* When the next payment comes, and the minimum that gates it
                   (partner terms, section 5). */}
               {totals.nextPayout && (
@@ -197,7 +225,8 @@ export function EspacePartenaire() {
                   <div key={m.month} className="flex items-center gap-3 py-2 text-sm flex-wrap">
                     <span className={`flex-1 min-w-[8rem] capitalize ${c.text}`}>{month(m.month)}</span>
                     <span className={c.sub}>{m.sales} {t(m.sales > 1 ? "ventes" : "vente")}</span>
-                    <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
+                    <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.earned ?? m.commission)}</span>
+                    {m.bonus > 0 && <Pill tone="amber">{t("dont bonus")} {dzd(m.bonus)}</Pill>}
                     {m.settled
                       ? <Pill tone="green">{t("Payé le")} {date(m.paidAt)}</Pill>
                       : m.paid > 0 ? <Pill tone="amber">{t("Payé en partie")}</Pill>
@@ -218,6 +247,7 @@ export function EspacePartenaire() {
                     <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || t("Un filleul")}</span>
                     <span className={c.sub}>{s.plan_key || s.plan || t("Abonnement")}</span>
                     <Pill tone="slate">{t(SOURCE_LABELS[s.source] || s.source)}</Pill>
+                    <span className="w-14 text-right text-xs font-semibold text-amber-600">+{s.points ?? 0} pts</span>
                     <span className="w-24 text-right font-semibold text-emerald-600">+{dzd(s.commission)}</span>
                   </div>
                 ))}

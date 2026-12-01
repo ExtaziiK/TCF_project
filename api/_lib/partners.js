@@ -29,6 +29,15 @@ export const PLAN_KEYS = ["Starter", "Pro", "Ultimate"];
 export const DEFAULT_COMMISSIONS = { Starter: 500, Pro: 1000, Ultimate: 2500 };
 export const COMMISSION_CURRENCY = "DZD";
 
+// Points (owner, 2026-11-30): the same for every partner, on top of the
+// commission. Every POINTS_PER_BONUS points reached earns a BONUS_AMOUNT
+// bonus, added to the balance and paid with the next payout. Published on
+// /programme-partenaire (src/constants/partnerTerms.js).
+export const POINTS = { Starter: 8, Pro: 15, Ultimate: 40 };
+export const POINTS_PER_BONUS = 500;
+export const BONUS_AMOUNT = 5000;
+export const pointsForPlan = (label) => POINTS[planKey(label)] || 0;
+
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
 
 // "Starter" | "Pro" | "Ultimate" for a plan name as stored anywhere (legacy
@@ -95,7 +104,8 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
     }
     if (!partner || partner.status !== "active" || partner.user_id === buyerUserId) return null;
     const commission = commissionForPlan(partner, plan);
-    if (!commission) return null;
+    const points = pointsForPlan(plan);
+    if (!commission && !points) return null;
 
     const { data: buyer } = await admin.auth.admin.getUserById(buyerUserId).catch(() => ({ data: null }));
     const row = {
@@ -110,10 +120,17 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
       commission_pct: 0,
       commission,
       commission_currency: COMMISSION_CURRENCY,
+      points, // frozen at the time of sale, like the commission
       buyer_user_id: buyerUserId,
       ...(occurredAt ? { occurred_at: occurredAt } : {}),
     };
-    const { data, error } = await admin.from("partner_sales").insert(row).select().single();
+    let { data, error } = await admin.from("partner_sales").insert(row).select().single();
+    // partner_sales.points arrives with 20261203_partner_terms.sql: never lose
+    // a sale over it — without the column the points are derived from the plan.
+    if (error && /points/.test(error.message || "")) {
+      const { points: _p, ...rest } = row; // eslint-disable-line no-unused-vars
+      ({ data, error } = await admin.from("partner_sales").insert(rest).select().single());
+    }
     if (error) {
       if (error.code !== "23505") console.warn("partner sale:", error.message); // 23505: already recorded
       return null;
@@ -163,42 +180,66 @@ export function nextPayoutDate(now = new Date()) {
 }
 
 // Totals for the space and the admin, all in dinars: overall (earned, paid,
-// still owed), per plan, and per month. Payouts settle the OLDEST months first
-// (a month below the minimum is carried over and paid with a later one), so a
+// still owed), per plan, per month, and the points. Points come with every
+// sale (POINTS); each POINTS_PER_BONUS reached adds a BONUS_AMOUNT bonus to the
+// month of the sale that crossed it. Payouts settle the OLDEST months first (a
+// month below the minimum is carried over and paid with a later one), so a
 // month is « paid » once the payouts made so far cover it, and its date is the
 // payout that completed it.
 export function salesSummary(sales = [], payouts = [], now = new Date()) {
-  const totals = { sales: 0, commission: 0, paid: 0, due: 0, currency: COMMISSION_CURRENCY };
-  const byPlan = Object.fromEntries(PLAN_KEYS.map((k) => [k, { plan: k, sales: 0, commission: 0 }]));
+  const totals = { sales: 0, commission: 0, bonus: 0, earned: 0, paid: 0, due: 0, points: 0, bonuses: 0, currency: COMMISSION_CURRENCY };
+  const byPlan = Object.fromEntries(PLAN_KEYS.map((k) => [k, { plan: k, sales: 0, commission: 0, points: 0 }]));
   const months = {};
-  for (const s of sales) {
+  const month = (m) => (months[m] ||= { month: m, sales: 0, commission: 0, bonus: 0, points: 0 });
+  const chronological = [...sales].sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+  for (const s of chronological) {
+    const key = s.plan_key || planKey(s.plan);
+    const pts = s.points != null ? Number(s.points) : pointsForPlan(key);
+    const before = totals.points;
     totals.sales += 1;
     totals.commission = round2(totals.commission + Number(s.commission));
-    const key = s.plan_key || planKey(s.plan);
-    if (key) { byPlan[key].sales += 1; byPlan[key].commission = round2(byPlan[key].commission + Number(s.commission)); }
-    const m = String(s.occurred_at).slice(0, 7);
-    const r = (months[m] ||= { month: m, sales: 0, commission: 0 });
+    totals.points += pts;
+    if (key) {
+      byPlan[key].sales += 1;
+      byPlan[key].commission = round2(byPlan[key].commission + Number(s.commission));
+      byPlan[key].points += pts;
+    }
+    const r = month(String(s.occurred_at).slice(0, 7));
     r.sales += 1;
     r.commission = round2(r.commission + Number(s.commission));
+    r.points += pts;
+    // Every threshold this sale crossed is a bonus, in this sale's month.
+    const crossed = Math.floor(totals.points / POINTS_PER_BONUS) - Math.floor(before / POINTS_PER_BONUS);
+    if (crossed > 0) {
+      r.bonus = round2(r.bonus + crossed * BONUS_AMOUNT);
+      totals.bonuses += crossed;
+      totals.bonus = round2(totals.bonus + crossed * BONUS_AMOUNT);
+    }
   }
+  totals.earned = round2(totals.commission + totals.bonus);
+  totals.pointsToNext = POINTS_PER_BONUS - (totals.points % POINTS_PER_BONUS);
+  totals.pointsPerBonus = POINTS_PER_BONUS;
+  totals.bonusAmount = BONUS_AMOUNT;
+
   const paidIn = [...payouts].sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)));
   for (const p of paidIn) totals.paid = round2(totals.paid + Number(p.amount));
-  totals.due = round2(Math.max(0, totals.commission - totals.paid));
+  totals.due = round2(Math.max(0, totals.earned - totals.paid));
   totals.payable = totals.due >= PAYOUT_MINIMUM;
   totals.minimum = PAYOUT_MINIMUM;
   totals.nextPayout = nextPayoutDate(now);
 
   // Oldest month first: walk the payouts' running total against each month's
-  // running total of commission.
+  // running total of earnings (commissions + bonuses).
   let owedSoFar = 0;
   let p = 0;
   let paidSoFar = 0;
   const list = Object.values(months).sort((a, b) => a.month.localeCompare(b.month)).map((r) => {
-    owedSoFar = round2(owedSoFar + r.commission);
+    const earned = round2(r.commission + r.bonus);
+    owedSoFar = round2(owedSoFar + earned);
     while (paidSoFar < owedSoFar && p < paidIn.length) paidSoFar = round2(paidSoFar + Number(paidIn[p++].amount));
-    const settled = r.commission > 0 && paidSoFar >= owedSoFar;
-    const covered = round2(Math.max(0, Math.min(r.commission, paidSoFar - (owedSoFar - r.commission))));
-    return { ...r, paid: covered, due: round2(r.commission - covered), settled, paidAt: settled ? paidIn[p - 1]?.paid_at || null : null };
+    const settled = earned > 0 && paidSoFar >= owedSoFar;
+    const covered = round2(Math.max(0, Math.min(earned, paidSoFar - (owedSoFar - earned))));
+    return { ...r, earned, paid: covered, due: round2(earned - covered), settled, paidAt: settled ? paidIn[p - 1]?.paid_at || null : null };
   });
   return { totals, byPlan: Object.values(byPlan), months: list.reverse() };
 }
@@ -216,6 +257,7 @@ const TEXT = {
     yourLink: "Votre lien de parrainage, à partager avec vos élèves, vos amis ou votre audience :",
     linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
     earn: (c) => `Vous gagnez **${c.Starter} DA** par forfait Starter, **${c.Pro} DA** par Pro et **${c.Ultimate} DA** par Ultimate, sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
+    points: "En plus, chaque forfait vous rapporte des points : **8** pour un Starter, **15** pour un Pro, **40** pour un Ultimate. Tous les **500 points**, vous recevez un **bonus de 5 000 DA**, ajouté à votre solde.",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     declinedSubject: "Votre demande de partenariat",
@@ -230,6 +272,7 @@ const TEXT = {
     yourLink: "Your referral link, to share with your students, friends or audience:",
     linkHow: (pct) => `Everyone who creates their account through this link is tied to you for good${pct ? `, and gets **${pct}% off** (code **` : ""}`,
     earn: (c) => `You earn **${c.Starter} DA** per Starter pass, **${c.Pro} DA** per Pro and **${c.Ultimate} DA** per Ultimate, on every purchase these people make, for life. Your earnings are paid on the 28th of each month, once your balance reaches 5,000 DA.`,
+    points: "On top of that, every pass earns you points: **8** for a Starter, **15** for a Pro, **40** for an Ultimate. Every **500 points**, you get a **5,000 DA bonus**, added to your balance.",
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
     declinedSubject: "Your partnership application",
@@ -263,7 +306,8 @@ export function acceptedEmail({ app, partner, message }) {
     ${partner.code ? `${para(T.yourLink)}<p style="margin:-4px 0 18px 0;text-align:center;"><a href="${referralUrl(partner.code)}" style="color:#2563eb;font-weight:600;word-break:break-all;">${escapeHtml(referralUrl(partner.code))}</a></p>
     ${para(T.linkHow(partner.discount_pct ? Number(partner.discount_pct) : null) + (partner.discount_pct ? `${partner.code}**).` : "."))}
     ${partner.discount_pct ? codeBox(partner.code) : ""}
-    ${para(T.earn(Object.fromEntries(Object.entries({ ...DEFAULT_COMMISSIONS, ...(partner.commissions || {}) }).map(([k, v]) => [k, Number(v).toLocaleString("fr-FR")]))))}` : ""}
+    ${para(T.earn(Object.fromEntries(Object.entries({ ...DEFAULT_COMMISSIONS, ...(partner.commissions || {}) }).map(([k, v]) => [k, Number(v).toLocaleString("fr-FR")]))))}
+    ${para(T.points)}` : ""}
     ${para(T.spaceHow(partner.email))}
     <p style="margin:6px 0 22px 0;text-align:center;">${button(SPACE_URL, T.spaceButton)}</p>
     <p style="margin:0 0 6px 0;color:#64748b;font-size:13px;">${escapeHtml(T.replyHint)}</p>`);

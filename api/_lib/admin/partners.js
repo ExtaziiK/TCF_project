@@ -4,7 +4,7 @@ import { HttpError } from "../groq.js";
 import { audit } from "./users.js";
 import { createStripePromo } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
-import { acceptedEmail, declinedEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS } from "../partners.js";
+import { acceptedEmail, declinedEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS, pointsForPlan } from "../partners.js";
 
 // Partner programme, admin side (Administration → Partenaires):
 //   GET  /api/admin/partners                                   → { partners: [...] } with sales totals
@@ -69,7 +69,7 @@ async function sendTo(to, { subject, html }) {
 async function list(res) {
   const [{ data: partners, error }, { data: sales }, { data: payouts }, { data: referrals }] = await Promise.all([
     admin.from("partners").select("*").order("created_at", { ascending: false }),
-    admin.from("partner_sales").select("partner_id, occurred_at, plan, plan_key, buyer_label, commission").order("occurred_at", { ascending: false }),
+    admin.from("partner_sales").select("*").order("occurred_at", { ascending: false }), // "*": works with or without the points column
     admin.from("partner_payouts").select("partner_id, paid_at, amount, currency, method, note, period").order("paid_at", { ascending: false }),
     // Empty when 20261130_partner_referrals.sql is not applied yet.
     admin.from("partner_referrals").select("partner_id, kind"),
@@ -82,7 +82,7 @@ async function list(res) {
     return {
       ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid,
       commissions: { ...DEFAULT_COMMISSIONS, ...(p.commissions || {}) },
-      sales: mine.slice(0, 30).map(({ partner_id: _p, ...s }) => s), // eslint-disable-line no-unused-vars
+      sales: mine.slice(0, 30).map(({ partner_id: _p, ...s }) => ({ ...s, points: s.points ?? pointsForPlan(s.plan_key || s.plan) })), // eslint-disable-line no-unused-vars
       referrals: { visits: refs.filter((r) => r.kind === "visit").length, signups: refs.filter((r) => r.kind === "signup").length },
     };
   });

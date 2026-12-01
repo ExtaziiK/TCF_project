@@ -5,7 +5,7 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, DEFAULT_COMMISSIONS } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, DEFAULT_COMMISSIONS, pointsForPlan } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -49,7 +49,7 @@ export const CODE_RE = /^[A-Z0-9]{4,15}$/;
 // tests/partner-application.test.mjs checks they match). An application must
 // have accepted exactly this version: a page left open across a change of
 // terms is asked to reload rather than recorded against the wrong text.
-export const PARTNER_TERMS_VERSION = "2026-11-30";
+export const PARTNER_TERMS_VERSION = "2026-11-30.2";
 
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const orNull = (v) => (v ? v : null);
@@ -197,7 +197,7 @@ async function space(req, res) {
 
   const count = (kind) => admin.from("partner_referrals").select("id", { count: "exact", head: true }).eq("partner_id", p.id).eq("kind", kind);
   const [{ data: sales }, { data: payouts }, visits, signups, { data: inviteRows }] = await Promise.all([
-    admin.from("partner_sales").select("occurred_at, source, plan, plan_key, buyer_label, commission, commission_currency").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(1000),
+    admin.from("partner_sales").select("*").eq("partner_id", p.id).order("occurred_at", { ascending: false }).limit(1000),
     admin.from("partner_payouts").select("paid_at, amount, currency, method, note, period").eq("partner_id", p.id).order("paid_at", { ascending: false }),
     count("visit"),
     count("signup"),
@@ -224,7 +224,13 @@ async function space(req, res) {
     // Missing table (20261130 not applied) reads as no referrals yet.
     referrals: { visits: visits.count || 0, signups: signups.count || 0 },
     invites,
-    sales: (sales || []).slice(0, 100),
+    // What the partner may see of a sale — never the buyer's account, the
+    // amount paid or the payment reference (read with "*" so the page works
+    // before and after the points column exists).
+    sales: (sales || []).slice(0, 100).map((x) => ({
+      occurred_at: x.occurred_at, source: x.source, plan: x.plan, plan_key: x.plan_key, buyer_label: x.buyer_label,
+      commission: x.commission, points: x.points ?? pointsForPlan(x.plan_key || x.plan),
+    })),
     payouts: payouts || [],
   });
 }

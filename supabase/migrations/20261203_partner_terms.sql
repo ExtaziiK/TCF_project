@@ -23,3 +23,13 @@ alter table public.partner_applications add column if not exists terms_accepted_
 
 alter table public.partners alter column commissions
   set default '{"Starter":500,"Pro":1000,"Ultimate":2500}'::jsonb;
+
+-- 3. Points (owner, 2026-11-30): every sale also earns points — Starter 8,
+--    Pro 15, Ultimate 40, the same for every partner — and every 500 points
+--    reached adds a 5 000 DA bonus to the partner's balance (computed from the
+--    sales in date order, api/_lib/partners.js salesSummary). Stored per sale,
+--    frozen at the time of sale like the commission.
+-- Left empty on sales recorded before this column: their points are derived
+-- from their plan.
+alter table public.partner_sales add column if not exists points int
+  check (points is null or points >= 0);

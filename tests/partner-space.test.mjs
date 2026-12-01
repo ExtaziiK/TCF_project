@@ -192,3 +192,32 @@ test("the activation link opens the live site, or this project's own preview —
   assert.equal(linkBase("https://tcf-project-pxt9-x-extaziiks-projects.vercel.app.evil.com"), "https://www.tcfpasserelle.com");
   assert.equal(linkBase(undefined), "https://www.tcfpasserelle.com");
 });
+
+test("points: 8 / 15 / 40 per pass, and a 5 000 DA bonus every 500 points, in the month that reached it", async () => {
+  const { POINTS, pointsForPlan } = await import("../api/_lib/partners.js");
+  assert.deepEqual(POINTS, { Starter: 8, Pro: 15, Ultimate: 40 });
+  assert.equal(pointsForPlan("VIP"), 40, "legacy names count too");
+  // 12 Ultimate in October (480 pts), the 13th in November crosses 500.
+  const sales = [
+    ...Array.from({ length: 12 }, (_, i) => ({ occurred_at: `2026-10-${String(i + 1).padStart(2, "0")}T10:00:00Z`, plan_key: "Ultimate", commission: 2500, points: 40 })),
+    { occurred_at: "2026-11-02T10:00:00Z", plan_key: "Ultimate", commission: 2500, points: 40 },
+    { occurred_at: "2026-11-03T10:00:00Z", plan_key: "Starter", commission: 500 }, // recorded before the points column: 8 from its plan
+  ];
+  const { totals, months } = salesSummary(sales, [], new Date("2026-11-10T10:00:00Z"));
+  assert.equal(totals.points, 528);
+  assert.equal(totals.bonuses, 1);
+  assert.equal(totals.bonus, 5000);
+  assert.equal(totals.earned, 13 * 2500 + 500 + 5000);
+  assert.equal(totals.pointsToNext, 472);
+  const nov = months.find((m) => m.month === "2026-11");
+  const oct = months.find((m) => m.month === "2026-10");
+  assert.equal(nov.bonus, 5000, "the bonus belongs to the month of the sale that crossed 500");
+  assert.equal(oct.bonus, 0);
+  assert.equal(nov.earned, 2500 + 500 + 5000);
+});
+
+test("each new sale stores its points, frozen like the commission", async () => {
+  const admin = fakeAdmin({ partners: [ABIR], referrals: [{ partner_id: "p-abir", kind: "signup", user_id: "u-imen" }], users: FRIENDS });
+  const sale = await creditPurchase(admin, { buyerUserId: "u-imen", source: "dzd", externalId: "dzd:p1", amount: 4000, currency: "DZD", plan: "Pro" });
+  assert.equal(sale.points, 15);
+});

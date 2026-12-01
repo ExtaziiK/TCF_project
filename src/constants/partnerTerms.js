@@ -17,7 +17,7 @@
 // Amounts per pass are NOT published (owner's choice): each partner's are set
 // at activation and shown in their space.
 
-export const PARTNER_TERMS_VERSION = "2026-11-30";
+export const PARTNER_TERMS_VERSION = "2026-11-30.2"; // .2: the points programme (article 4)
 export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
 
 // « Comment ça marche », in five steps.
@@ -25,7 +25,7 @@ export const PARTNER_STEPS = [
   { t: "Vous postulez", d: "Remplissez le formulaire « Devenir partenaire » et choisissez le mot qui formera votre lien de parrainage." },
   { t: "Nous faisons connaissance", d: "Notre équipe vous recontacte sous 48 h, par email ou WhatsApp, pour un court rendez-vous." },
   { t: "Votre espace est activé", d: "Vous recevez votre lien de parrainage et l'accès à votre espace partenaire, avec la rémunération convenue pour chaque forfait." },
-  { t: "Vos filleuls s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie." },
+  { t: "Vos filleuls s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie, plus des points : 5 000 DA de bonus tous les 500 points." },
   { t: "Vous êtes payé le 28", d: "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA." },
 ];
 
@@ -57,6 +57,7 @@ export const PARTNER_TERMS_SECTIONS = [
     p: [
       "Vous êtes récompensé pour chaque forfait (Starter, Pro ou Ultimate) acheté par vos filleuls, par carte bancaire ou en dinars, et ce pour tous leurs achats, aussi longtemps que votre partenariat est actif.",
       "Le montant gagné pour chaque forfait est fixé individuellement lors de l'activation de votre espace, et vous est communiqué par écrit. Il apparaît à tout moment dans votre espace partenaire, avec le détail de chaque vente.",
+      "En plus de ce montant, chaque forfait acheté par un filleul vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.",
       "Nous pouvons faire évoluer votre rémunération pour l'avenir, après vous en avoir informé par email : les ventes déjà réalisées gardent le montant en vigueur au moment de l'achat. Un achat remboursé ou annulé ne donne lieu à aucune rémunération ; s'il avait déjà été compté, il est déduit de votre solde.",
     ],
   },

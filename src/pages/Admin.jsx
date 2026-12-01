@@ -3048,6 +3048,7 @@ function ActivePartners() {
                   <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
                     <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> filleul{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
                     <span>Gains : Starter <strong className={c.text}>{dzd(r.Starter)}</strong> · Pro <strong className={c.text}>{dzd(r.Pro)}</strong> · Ultimate <strong className={c.text}>{dzd(r.Ultimate)}</strong></span>
+                    <span>Points : <strong className="text-amber-600">{tot.points ?? 0} pts</strong>{tot.bonuses > 0 ? <> · {tot.bonuses} bonus ({dzd(tot.bonus)})</> : null} · prochain bonus dans {tot.pointsToNext ?? 500} pts</span>
                   </div>
                 )}
                 {(p.seats != null || p.access_until) && (
@@ -3059,7 +3060,7 @@ function ActivePartners() {
 
                 {p.code && (
                   <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    {[["Ventes", String(tot.sales), c.text], ["Gagné", dzd(tot.commission), c.text], ["Payé", dzd(tot.paid), c.text], ["À payer", dzd(tot.due), tot.due > 0 ? "text-amber-600" : c.text]].map(([l, v, tone]) => (
+                    {[["Ventes", String(tot.sales), c.text], ["Gagné", dzd(tot.earned ?? tot.commission), c.text], ["Payé", dzd(tot.paid), c.text], ["À payer", dzd(tot.due), tot.due > 0 ? "text-amber-600" : c.text]].map(([l, v, tone]) => (
                       <div key={l} className={`px-3 py-2 rounded-xl ${c.tint}`}>
                         <p className={`text-[11px] font-semibold ${c.faint}`}>{l}</p>
                         <p className={`font-display font-bold ${tone}`}>{v}</p>
@@ -3076,7 +3077,8 @@ function ActivePartners() {
                         <div key={m.month} className="flex items-center gap-3 py-1.5 text-sm flex-wrap">
                           <span className={`flex-1 min-w-[8rem] capitalize ${c.text}`}>{monthLabel(m.month)}</span>
                           <span className={c.sub}>{m.sales} vente{m.sales > 1 ? "s" : ""}</span>
-                          <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
+                          <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.earned ?? m.commission)}</span>
+                          {m.bonus > 0 && <Pill tone="amber">dont bonus {dzd(m.bonus)}</Pill>}
                           {m.settled
                             ? <Pill tone="green">Payé le {new Date(m.paidAt).toLocaleDateString("fr-FR")}</Pill>
                             : m.paid > 0 ? <Pill tone="amber">Payé en partie · reste {dzd(m.due)}</Pill>
@@ -3115,6 +3117,7 @@ function ActivePartners() {
                             <span className={`w-28 shrink-0 ${c.sub}`}>{new Date(s.occurred_at).toLocaleDateString("fr-FR")}</span>
                             <span className={`flex-1 min-w-0 truncate font-semibold ${c.text}`}>{s.buyer_label || "—"}</span>
                             <span className={c.sub}>{s.plan_key || s.plan || "—"}</span>
+                            <span className="w-14 text-right text-xs font-semibold text-amber-600">+{s.points ?? 0} pts</span>
                             <span className="w-24 text-right font-semibold text-emerald-600">+{dzd(s.commission)}</span>
                           </div>
                         ))}

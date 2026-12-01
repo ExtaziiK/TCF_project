@@ -2114,6 +2114,14 @@ export const EN = {
   "Professeur": "Teacher",
   // « Espace partenaire » (pages/EspacePartenaire.jsx)
   "Espace partenaire": "Partner space",
+  "En plus de ce montant, chaque forfait acheté par un filleul vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.": "On top of this amount, every pass bought by a referral earns you points: 8 points for a Starter, 15 points for a Pro, 40 points for an Ultimate. Each time your total reaches a new 500-point step (500, 1,000, 1,500…), a 5,000 DA bonus is added to your balance and paid with your earnings. Your points and your progress appear in your partner space.",
+  "Des points à chaque vente : 5 000 DA de bonus tous les 500 points": "Points on every sale: a 5,000 DA bonus every 500 points",
+  "Vos points": "Your points",
+  "encore": "another",
+  "pour votre prochain bonus de": "for your next bonus of",
+  "Starter 8 pts · Pro 15 pts · Ultimate 40 pts.": "Starter 8 pts · Pro 15 pts · Ultimate 40 pts.",
+  "Bonus déjà obtenus :": "Bonuses already earned:",
+  "dont bonus": "incl. bonus",
   // Programme partenaire — terms page (constants/partnerTerms.js, pages/ProgrammePartenaire.jsx)
   "Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.": "On every purchase by your referrals, by card or in dinars, for life. Paid on the 28th of each month, from 5,000 DA.",
   "Prochain versement :": "Next payment:",
@@ -2139,7 +2147,7 @@ export const EN = {
   "Votre espace est activé": "Your space is activated",
   "Vous recevez votre lien de parrainage et l'accès à votre espace partenaire, avec la rémunération convenue pour chaque forfait.": "You receive your referral link and access to your partner space, with the reward agreed for each pass.",
   "Vos filleuls s'abonnent": "Your referrals subscribe",
-  "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie.": "Everyone who creates their account through your link, or whom you invite, becomes your referral. Every purchase they make earns you money, for life.",
+  "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie, plus des points : 5 000 DA de bonus tous les 500 points.": "Everyone who creates their account through your link, or whom you invite, becomes your referral. Every purchase they make earns you money, for life, plus points: a 5,000 DA bonus every 500 points.",
   "Vous êtes payé le 28": "You are paid on the 28th",
   "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA.": "Your earnings are paid on the 28th of each month by bank transfer or BaridiMob / CCP, once your balance reaches 5,000 DA.",
   "1. Le programme": "1. The programme",
