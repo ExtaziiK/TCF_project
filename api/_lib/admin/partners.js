@@ -5,7 +5,7 @@ import { HttpError } from "../groq.js";
 import { audit, listAllUsers } from "./users.js";
 import { createStripePromo } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
-import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, PLAN_KEYS, pointsForPlan, commissionForPlan, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY } from "../partners.js";
+import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, DEFAULT_ABOVE, DEFAULT_THRESHOLD, PLAN_KEYS, pointsForPlan, commissionForPlan, commissionGrid, salesInMonth, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY } from "../partners.js";
 
 // Partner programme, admin side (Administration → Partenaires):
 //   GET  /api/admin/partners                                   → { partners: [...] } with sales totals
@@ -48,15 +48,23 @@ const intOrNull = (v) => {
   return n;
 };
 // {"Starter":300,"Pro":800,"Ultimate":1800}: whole dinars, one per plan.
+// A partner's grid as stored in partners.commissions: the base amounts per
+// plan, the monthly threshold and the higher amounts after it — whole dinars.
+// { Starter, Pro, Ultimate, threshold, above: { Starter, Pro, Ultimate } }
 const commissionsOf = (v) => {
-  const out = {};
-  for (const k of PLAN_KEYS) {
-    const raw = v?.[k];
-    const n = raw === "" || raw == null ? DEFAULT_COMMISSIONS[k] : Number(raw);
-    if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, `Commission ${k} invalide (en dinars, nombre entier).`);
-    out[k] = n;
-  }
-  return out;
+  const grid = (src, fallback, label) => {
+    const out = {};
+    for (const k of PLAN_KEYS) {
+      const raw = src?.[k];
+      const n = raw === "" || raw == null ? fallback[k] : Number(raw);
+      if (!Number.isInteger(n) || n < 0 || n > 100000) throw new HttpError(400, `Commission ${k}${label} invalide (en dinars, nombre entier).`);
+      out[k] = n;
+    }
+    return out;
+  };
+  const t = v?.threshold === "" || v?.threshold == null ? DEFAULT_THRESHOLD : Number(v.threshold);
+  if (!Number.isInteger(t) || t < 0 || t > 1000) throw new HttpError(400, "Palier invalide (nombre de ventes par mois).");
+  return { ...grid(v, DEFAULT_COMMISSIONS, ""), threshold: t, above: grid(v?.above, DEFAULT_ABOVE, " (palier 2)") };
 };
 const dateOrNull = (v) => {
   if (!v) return null;
@@ -90,7 +98,7 @@ async function list(res) {
     const refs = (referrals || []).filter((r) => r.partner_id === p.id);
     return {
       ...p, linked: !!p.user_id, user_id: undefined, summary: salesSummary(mine, paid), payouts: paid,
-      commissions: { ...DEFAULT_COMMISSIONS, ...(p.commissions || {}) },
+      grid: commissionGrid(p), // { base, above, threshold }, defaults filled in
       sales: mine.slice(0, 30).map(({ partner_id: _p, ...s }) => ({ ...s, points: s.points ?? pointsForPlan(s.plan_key || s.plan) })), // eslint-disable-line no-unused-vars
       referrals: { visits: refs.filter((r) => r.kind === "visit").length, signups: refs.filter((r) => r.kind === "signup").length },
     };
@@ -225,7 +233,8 @@ async function addSale(req, res, actor) {
     plan_key: plan,
     buyer_label: label || null,
     commission_pct: 0,
-    commission: commissionForPlan(partner, plan),
+    // Its bracket follows its rank among the partner's sales of that month.
+    commission: commissionForPlan(partner, plan, (await salesInMonth(admin, partner.id, date ? `${date}T12:00:00Z` : new Date())) + 1),
     commission_currency: COMMISSION_CURRENCY,
     points: pointsForPlan(plan),
     buyer_user_id: buyer?.id || null,

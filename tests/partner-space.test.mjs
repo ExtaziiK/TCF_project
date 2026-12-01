@@ -79,16 +79,21 @@ function fakeAdmin({ partners = [], referrals = [], users = {} }) {
     auth: { admin: { getUserById: async (id) => ({ data: { user: users[id] || null } }) } },
     from(table) {
       const filters = {};
-      const rows = () => db[table].filter((r) => Object.entries(filters).every(([k, v]) => r[k] === v));
+      const ranges = [];
+      const rows = () => db[table].filter((r) => Object.entries(filters).every(([k, v]) => r[k] === v) && ranges.every((test) => test(r)));
       const q = {
         select() { return q; },
         eq(k, v) { filters[k] = v; return q; },
+        gte(k, v) { ranges.push((r) => String(r[k] ?? "") >= v); return q; },
+        lt(k, v) { ranges.push((r) => String(r[k] ?? "") < v); return q; },
+        // awaited directly: a { count, head } query
+        then(resolve) { resolve({ count: rows().length, data: rows() }); },
         async maybeSingle() { return { data: rows()[0] || null }; },
         insert(row) {
           const clash =
             (table === "partner_sales" && db.partner_sales.some((s) => s.external_id === row.external_id)) ||
             (table === "partner_referrals" && row.kind === "signup" && db.partner_referrals.some((r) => r.kind === "signup" && r.user_id === row.user_id));
-          if (!clash) db[table].push(row);
+          if (!clash) db[table].push(table === "partner_sales" ? { occurred_at: new Date().toISOString(), ...row } : row);
           const result = { data: clash ? null : row, error: clash ? { code: "23505" } : null };
           return Object.assign(Promise.resolve(result), { select: () => ({ single: async () => result }) });
         },
@@ -243,4 +248,31 @@ test("« Versement effectué » says how much, how, which months, what remains a
   assert.match(text, /95 pts — encore 405 pts/);
   const en = payoutEmail({ partner: { name: "Abir" }, payout, summary, lang: "en" });
   assert.equal(plain(en.subject), "Payment sent: 5 000 DA");
+});
+
+test("brackets: each month, sales 1 to 10 earn the base grid, from the 11th the higher one", async () => {
+  const { commissionGrid, DEFAULT_THRESHOLD, DEFAULT_ABOVE } = await import("../api/_lib/partners.js");
+  assert.equal(DEFAULT_THRESHOLD, 10);
+  assert.deepEqual(DEFAULT_ABOVE, { Starter: 600, Pro: 1200, Ultimate: 2800 });
+  assert.equal(commissionForPlan({}, "Pro", 10), 1000);
+  assert.equal(commissionForPlan({}, "Pro", 11), 1200);
+  assert.equal(commissionForPlan({}, "Ultimate", 11), 2800);
+  const own = { commissions: { Starter: 400, Pro: 900, Ultimate: 2000, threshold: 5, above: { Starter: 700, Pro: 1500, Ultimate: 3000 } } };
+  assert.equal(commissionForPlan(own, "Pro", 5), 900);
+  assert.equal(commissionForPlan(own, "Pro", 6), 1500);
+  assert.deepEqual(commissionGrid({ commissions: { Starter: 300, Pro: 800, Ultimate: 1800 } }).above, DEFAULT_ABOVE, "an older partner gets the default second level");
+});
+
+test("Abir: 12 Pro sales in December earn 10 × 1 000 + 2 × 1 200, and January starts again at level 1", async () => {
+  const abir = { id: "p-abir2", user_id: "u-abir", status: "active", code: "ABIR2", commissions: { Starter: 500, Pro: 1000, Ultimate: 2500, threshold: 10, above: { Starter: 600, Pro: 1200, Ultimate: 2800 } } };
+  const buyers = Array.from({ length: 13 }, (_, i) => `u-${i}`);
+  const admin = fakeAdmin({ partners: [abir], referrals: buyers.map((u) => ({ partner_id: "p-abir2", kind: "signup", user_id: u })), users: {} });
+  for (let i = 0; i < 12; i++) {
+    await creditPurchase(admin, { buyerUserId: buyers[i], source: "dzd", externalId: `dzd:dec-${i}`, amount: 4000, currency: "DZD", plan: "Pro", occurredAt: `2026-12-${String(i + 1).padStart(2, "0")}T10:00:00Z` });
+  }
+  const december = admin.db.partner_sales.map((x) => x.commission);
+  assert.deepEqual(december, [...Array(10).fill(1000), 1200, 1200]);
+  assert.equal(december.reduce((a, b) => a + b, 0), 12400);
+  await creditPurchase(admin, { buyerUserId: buyers[12], source: "dzd", externalId: "dzd:jan-0", amount: 4000, currency: "DZD", plan: "Pro", occurredAt: "2027-01-02T10:00:00Z" });
+  assert.equal(admin.db.partner_sales.at(-1).commission, 1000, "a new month starts again at level 1");
 });

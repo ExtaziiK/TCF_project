@@ -5,7 +5,7 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, DEFAULT_COMMISSIONS, pointsForPlan } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, commissionGrid, pointsForPlan } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -49,7 +49,7 @@ export const CODE_RE = /^[A-Z0-9]{4,15}$/;
 // tests/partner-application.test.mjs checks they match). An application must
 // have accepted exactly this version: a page left open across a change of
 // terms is asked to reload rather than recorded against the wrong text.
-export const PARTNER_TERMS_VERSION = "2026-11-30.2";
+export const PARTNER_TERMS_VERSION = "2026-11-30.3";
 
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const orNull = (v) => (v ? v : null);
@@ -217,7 +217,7 @@ async function space(req, res) {
     partner: {
       kind: p.kind, name: p.name, email: p.email, code: p.code, status: p.status,
       discountPct: p.discount_pct != null ? Number(p.discount_pct) : null,
-      commissions: { ...DEFAULT_COMMISSIONS, ...(p.commissions || {}) },
+      grid: commissionGrid(p), // { base, above, threshold }
       seats: p.seats, accessUntil: p.access_until, since: p.created_at,
     },
     summary: salesSummary(sales || [], payouts || []),

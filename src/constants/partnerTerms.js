@@ -17,7 +17,7 @@
 // Amounts per pass are NOT published (owner's choice): each partner's are set
 // at activation and shown in their space.
 
-export const PARTNER_TERMS_VERSION = "2026-11-30.2"; // .2: the points programme (article 4)
+export const PARTNER_TERMS_VERSION = "2026-11-30.3"; // .2: points (article 4); .3: monthly levels (article 4)
 export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
 
 // « Comment ça marche », in five steps.
@@ -57,6 +57,7 @@ export const PARTNER_TERMS_SECTIONS = [
     p: [
       "Vous êtes récompensé pour chaque forfait (Starter, Pro ou Ultimate) acheté par vos filleuls, par carte bancaire ou en dinars, et ce pour tous leurs achats, aussi longtemps que votre partenariat est actif.",
       "Le montant gagné pour chaque forfait est fixé individuellement lors de l'activation de votre espace, et vous est communiqué par écrit. Il apparaît à tout moment dans votre espace partenaire, avec le détail de chaque vente.",
+      "Ce montant peut être organisé en paliers selon le nombre de ventes réalisées dans le mois : au-delà d'un certain nombre de ventes, chaque nouvelle vente du mois vous rapporte un montant plus élevé. Le compte repart à zéro le 1er de chaque mois, et chaque vente garde le montant du palier dans lequel elle a été réalisée. Vos paliers sont indiqués dans votre espace partenaire.",
       "En plus de ce montant, chaque forfait acheté par un filleul vous rapporte des points : 8 points pour un Starter, 15 points pour un Pro, 40 points pour un Ultimate. Chaque fois que votre total atteint un nouveau palier de 500 points (500, 1 000, 1 500…), un bonus de 5 000 DA est ajouté à votre solde et versé avec vos gains. Vos points et votre progression apparaissent dans votre espace partenaire.",
       "Nous pouvons faire évoluer votre rémunération pour l'avenir, après vous en avoir informé par email : les ventes déjà réalisées gardent le montant en vigueur au moment de l'achat. Un achat remboursé ou annulé ne donne lieu à aucune rémunération ; s'il avait déjà été compté, il est déduit de votre solde.",
     ],

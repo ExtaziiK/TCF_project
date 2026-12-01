@@ -2851,13 +2851,53 @@ function PartnerApplications({ onCount }) {
 // Teachers and creators earn a fixed amount in dinars per plan on every
 // purchase of the accounts they bring (prefilled with the defaults); a discount
 // for their students is optional — only then is their code created in Stripe.
-const PLAN_COMMISSIONS = { Starter: 500, Pro: 1000, Ultimate: 2500 }; // = DEFAULT_COMMISSIONS in api/_lib/partners.js
+// A partner's earnings grid, as edited here (strings while typing). Mirrors
+// DEFAULT_COMMISSIONS / DEFAULT_THRESHOLD / DEFAULT_ABOVE in api/_lib/partners.js:
+// each month, sales 1..threshold earn the base amounts, the next ones the higher.
+const GRID_PLANS = ["Starter", "Pro", "Ultimate"];
+const GRID_DEFAULT = { Starter: "500", Pro: "1000", Ultimate: "2500", threshold: "10", aStarter: "600", aPro: "1200", aUltimate: "2800" };
+const gridFrom = (g) => (g ? {
+  ...Object.fromEntries(GRID_PLANS.map((k) => [k, String(g.base[k])])),
+  threshold: String(g.threshold),
+  ...Object.fromEntries(GRID_PLANS.map((k) => [`a${k}`, String(g.above[k])])),
+} : { ...GRID_DEFAULT });
+const gridValid = (v) => Object.values(v).every((x) => x !== "" && Number.isInteger(Number(x)) && Number(x) >= 0);
+const gridPayload = (v) => ({
+  ...Object.fromEntries(GRID_PLANS.map((k) => [k, Number(v[k])])),
+  threshold: Number(v.threshold),
+  above: Object.fromEntries(GRID_PLANS.map((k) => [k, Number(v[`a${k}`])])),
+});
+function GridEditor({ value, onChange }) {
+  const { c } = useApp();
+  const inp = `w-full px-3 py-2 rounded-xl border text-sm outline-none focus:border-blue-600 ${c.inputCls}`;
+  const set = (k) => (e) => onChange({ ...value, [k]: e.target.value });
+  const t = Number(value.threshold) || 0;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-end gap-2 flex-wrap">
+        <p className={`text-xs font-semibold w-full ${c.sub}`}>Palier 1 — du 1er au {t}e achat du mois (DA)</p>
+        {GRID_PLANS.map((k) => (
+          <label key={k} className="text-xs w-28"><span className={`block mb-1 ${c.faint}`}>{k}</span><input type="number" min={0} step={50} value={value[k]} onChange={set(k)} className={inp} /></label>
+        ))}
+        <label className="text-xs w-28"><span className={`block mb-1 ${c.faint}`}>Seuil (ventes/mois)</span><input type="number" min={0} value={value.threshold} onChange={set("threshold")} className={inp} /></label>
+      </div>
+      <div className="flex items-end gap-2 flex-wrap">
+        <p className={`text-xs font-semibold w-full ${c.sub}`}>Palier 2 — à partir du {t + 1}e achat du mois (DA)</p>
+        {GRID_PLANS.map((k) => (
+          <label key={k} className="text-xs w-28"><span className={`block mb-1 ${c.faint}`}>{k}</span><input type="number" min={0} step={50} value={value[`a${k}`]} onChange={set(`a${k}`)} className={inp} /></label>
+        ))}
+      </div>
+      <p className={`text-xs ${c.faint}`}>Le compte repart à zéro chaque mois ; chaque vente garde le palier où elle a été faite.</p>
+    </div>
+  );
+}
+const gridSummary = (g, dzd) => `${dzd(g.base.Starter)} / ${dzd(g.base.Pro)} / ${dzd(g.base.Ultimate)} jusqu'à ${g.threshold} ventes par mois, puis ${dzd(g.above.Starter)} / ${dzd(g.above.Pro)} / ${dzd(g.above.Ultimate)}`;
 function ActivatePanel({ app, onDone, onCancel }) {
   const { c, notify } = useApp();
   const withCode = ["teacher", "creator"].includes(app.kind) && !!app.desired_code;
   const school = app.kind === "school";
   const [discount, setDiscount] = useState("");
-  const [rates, setRates] = useState({ ...PLAN_COMMISSIONS });
+  const [grid, setGrid] = useState({ ...GRID_DEFAULT });
   const [seats, setSeats] = useState("");
   const [until, setUntil] = useState("");
   const [message, setMessage] = useState(PARTNER_MESSAGES[app.lang === "en" ? "en" : "fr"].accepted);
@@ -2869,11 +2909,11 @@ function ActivatePanel({ app, onDone, onCancel }) {
 
   const go = async () => {
     if (withDiscount && !(Number(discount) >= 1 && Number(discount) <= 100)) return setError("La remise doit être entre 1 et 100 %, ou vide.");
-    if (withCode && Object.values(rates).some((v) => v === "" || !Number.isInteger(Number(v)) || Number(v) < 0)) return setError("Indiquez chaque commission en dinars (nombre entier, 0 si aucune).");
+    if (withCode && !gridValid(grid)) return setError("Indiquez chaque montant en dinars et le seuil (nombres entiers, 0 si aucun).");
     setBusy(true);
     const r = await activatePartner({
       applicationId: app.id,
-      ...(withCode ? { discountPct: withDiscount ? Number(discount) : null, commissions: Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, Number(v)])) } : {}),
+      ...(withCode ? { discountPct: withDiscount ? Number(discount) : null, commissions: gridPayload(grid) } : {}),
       ...(school ? { seats: seats === "" ? null : Number(seats), accessUntil: until || null } : {}),
       message, sendEmail,
     });
@@ -2889,16 +2929,7 @@ function ActivatePanel({ app, onDone, onCancel }) {
       {withCode && (
         <>
           <p className={`text-xs ${c.sub}`}>Lien de parrainage : <span className="font-mono2 font-bold">…/?ref={app.desired_code}</span>. Chaque personne qui crée son compte par ce lien est rattachée au partenaire pour toujours.</p>
-          <div>
-            <p className={`text-xs font-semibold mb-1.5 ${c.sub}`}>Commission par forfait (DA, sur chaque achat de ses filleuls)</p>
-            <div className="grid grid-cols-3 gap-3">
-              {Object.keys(PLAN_COMMISSIONS).map((k) => (
-                <label key={k} className="text-xs"><span className={`block mb-1 ${c.faint}`}>{k}</span>
-                  <input type="number" min={0} step={50} value={rates[k]} onChange={(e) => setRates((r) => ({ ...r, [k]: e.target.value }))} className={inp} />
-                </label>
-              ))}
-            </div>
-          </div>
+          <GridEditor value={grid} onChange={setGrid} />
           <label className="text-xs block"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise pour ses filleuls (%) — facultatif</span>
             <input type="number" min={1} max={100} value={discount} onChange={(e) => setDiscount(e.target.value)} placeholder="Vide = pas de remise" className={inp} disabled={!!app.code_created_at} />
           </label>
@@ -2995,7 +3026,8 @@ function exportPayoutsCsv(partners, month) {
 // (api/_lib/admin/partners.js, action "create"). Same terms as an activation.
 function CreatePartnerPanel({ onDone, onCancel }) {
   const { c, notify } = useApp();
-  const [f, setF] = useState({ kind: "teacher", name: "", email: "", phone: "", organisation: "", code: "", discount: "", seats: "", until: "", ...Object.fromEntries(Object.entries(PLAN_COMMISSIONS).map(([k, v]) => [`r${k}`, String(v)])) });
+  const [f, setF] = useState({ kind: "teacher", name: "", email: "", phone: "", organisation: "", code: "", discount: "", seats: "", until: "" });
+  const [grid, setGrid] = useState({ ...GRID_DEFAULT });
   const [message, setMessage] = useState(PARTNER_MESSAGES.fr.accepted);
   const [sendEmail, setSendEmail] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -3006,10 +3038,11 @@ function CreatePartnerPanel({ onDone, onCancel }) {
   const school = f.kind === "school";
 
   const go = async () => {
+    if (withCode && !gridValid(grid)) return setError("Indiquez chaque montant en dinars et le seuil (nombres entiers).");
     setBusy(true);
     const r = await createPartner({
       kind: f.kind, name: f.name, email: f.email, phone: f.phone || null, organisation: f.organisation || null,
-      ...(withCode ? { code: f.code, discountPct: f.discount === "" ? null : Number(f.discount), commissions: { Starter: Number(f.rStarter), Pro: Number(f.rPro), Ultimate: Number(f.rUltimate) } } : {}),
+      ...(withCode ? { code: f.code, discountPct: f.discount === "" ? null : Number(f.discount), commissions: gridPayload(grid) } : {}),
       ...(school ? { seats: f.seats === "" ? null : Number(f.seats), accessUntil: f.until || null } : {}),
       message, sendEmail,
     });
@@ -3035,12 +3068,10 @@ function CreatePartnerPanel({ onDone, onCancel }) {
         {withCode && <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Code du lien * (…/?ref=CODE)</span><input value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) })} placeholder="ABIR" className={`${inp} font-mono2`} /></label>}
       </div>
       {withCode && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {Object.keys(PLAN_COMMISSIONS).map((k) => (
-            <label key={k} className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>{k} (DA)</span><input type="number" min={0} step={50} value={f[`r${k}`]} onChange={set(`r${k}`)} className={inp} /></label>
-          ))}
-          <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise filleuls (%)</span><input type="number" min={1} max={100} value={f.discount} onChange={set("discount")} placeholder="vide = aucune" className={inp} /></label>
-        </div>
+        <>
+          <GridEditor value={grid} onChange={setGrid} />
+          <label className="text-xs block max-w-[14rem]"><span className={`block mb-1 font-semibold ${c.sub}`}>Remise filleuls (%)</span><input type="number" min={1} max={100} value={f.discount} onChange={set("discount")} placeholder="vide = aucune" className={inp} /></label>
+        </>
       )}
       {school && (
         <div className="grid sm:grid-cols-2 gap-3">
@@ -3069,7 +3100,7 @@ function ActivePartners() {
   const [open, setOpen] = useState(null); // partner id whose sales are shown
   const [settle, setSettle] = useState(null); // « Payer le solde »: { id, amount, method, note }
   const [pay, setPay] = useState(null); // free payout: { id, amount, method, note }
-  const [rates, setRates] = useState(null); // { id, Starter, Pro, Ultimate }
+  const [rates, setRates] = useState(null); // « Modifier les gains »: { id, ...grid as strings }
   const [creating, setCreating] = useState(false); // « Créer un partenaire » panel
   const [sale, setSale] = useState(null); // « Ajouter une vente »: { id, plan, source, buyerEmail, buyerName, amount, date, note }
   const [exportMonth, setExportMonth] = useState("all");
@@ -3159,7 +3190,7 @@ function ActivePartners() {
             const K = PARTNER_KINDS[p.kind] || PARTNER_KINDS.other;
             const tot = p.summary?.totals || { sales: 0, commission: 0, paid: 0, due: 0 };
             const months = p.summary?.months || [];
-            const r = p.commissions || {};
+            const g = p.grid || { base: {}, above: {}, threshold: 10 };
             return (
               <div key={p.id} className={`p-4 rounded-2xl border ${c.border}`}>
                 <div className="flex items-center gap-2 flex-wrap">
@@ -3173,7 +3204,7 @@ function ActivePartners() {
                 {p.code && (
                   <div className={`mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm ${c.sub}`}>
                     <span>Lien : <strong className={c.text}>{p.referrals?.visits ?? 0}</strong> visite{(p.referrals?.visits ?? 0) > 1 ? "s" : ""} · <strong className={c.text}>{p.referrals?.signups ?? 0}</strong> filleul{(p.referrals?.signups ?? 0) > 1 ? "s" : ""}</span>
-                    <span>Gains : Starter <strong className={c.text}>{dzd(r.Starter)}</strong> · Pro <strong className={c.text}>{dzd(r.Pro)}</strong> · Ultimate <strong className={c.text}>{dzd(r.Ultimate)}</strong></span>
+                    <span>Gains (Starter / Pro / Ultimate) : <strong className={c.text}>{gridSummary(g, dzd)}</strong></span>
                     <span>Points : <strong className="text-amber-600">{tot.points ?? 0} pts</strong>{tot.bonuses > 0 ? <> · {tot.bonuses} bonus ({dzd(tot.bonus)})</> : null} · prochain bonus dans {tot.pointsToNext ?? 500} pts</span>
                   </div>
                 )}
@@ -3262,7 +3293,7 @@ function ActivePartners() {
                     <div className="flex items-end gap-2 flex-wrap">
                       <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Forfait</span>
                         <select value={sale.plan} onChange={(e) => setSale({ ...sale, plan: e.target.value })} className={inp}>
-                          {["Starter", "Pro", "Ultimate"].map((k) => <option key={k} value={k}>{k} · +{dzd(r[k])}</option>)}
+                          {["Starter", "Pro", "Ultimate"].map((k) => <option key={k} value={k}>{k} · +{dzd(g.base[k])} ou +{dzd(g.above[k])} selon le palier</option>)}
                         </select>
                       </label>
                       <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Payé par</span>
@@ -3285,12 +3316,12 @@ function ActivePartners() {
                 )}
 
                 {rates?.id === p.id && (
-                  <div className="mt-3 flex items-end gap-2 flex-wrap">
-                    {["Starter", "Pro", "Ultimate"].map((k) => (
-                      <label key={k} className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>{k} (DA)</span><input type="number" min={0} step={50} value={rates[k]} onChange={(e) => setRates({ ...rates, [k]: e.target.value })} className={`${inp} w-28`} /></label>
-                    ))}
-                    <Btn small icon={Save} onClick={() => patch(p.id, { commissions: { Starter: Number(rates.Starter), Pro: Number(rates.Pro), Ultimate: Number(rates.Ultimate) } }, "Gains modifiés (pour les prochaines ventes).")}>Enregistrer</Btn>
-                    <Btn small variant="ghost" onClick={() => setRates(null)}>Annuler</Btn>
+                  <div className={`mt-3 p-3 rounded-xl border ${c.border} space-y-2`}>
+                    <GridEditor value={rates} onChange={(v) => setRates({ ...v, id: p.id })} />
+                    <div className="flex gap-2">
+                      <Btn small icon={Save} disabled={!gridValid(Object.fromEntries(Object.entries(rates).filter(([k]) => k !== "id")))} onClick={() => patch(p.id, { commissions: gridPayload(rates) }, "Gains modifiés (pour les prochaines ventes).")}>Enregistrer</Btn>
+                      <Btn small variant="ghost" onClick={() => setRates(null)}>Annuler</Btn>
+                    </div>
                   </div>
                 )}
 
@@ -3313,7 +3344,7 @@ function ActivePartners() {
                       navigator.clipboard?.writeText(url).then(() => notify("Lien de parrainage copié."), () => notify(url));
                     }} className={chip}><Link2 size={12} /> Copier le lien</button>
                   )}
-                  {p.code && rates?.id !== p.id && <button onClick={() => setRates({ id: p.id, Starter: r.Starter, Pro: r.Pro, Ultimate: r.Ultimate })} className={chip}>Modifier les gains</button>}
+                  {p.code && rates?.id !== p.id && <button onClick={() => setRates({ id: p.id, ...gridFrom(p.grid) })} className={chip}>Modifier les gains</button>}
                   {p.code && sale?.id !== p.id && <button onClick={() => setSale({ id: p.id, plan: "Pro", source: "dzd", buyerEmail: "", buyerName: "", amount: "", date: new Date().toISOString().slice(0, 10), note: "" })} className={chip}><Plus size={12} /> Ajouter une vente</button>}
                   {p.code && pay?.id !== p.id && <button onClick={() => setPay({ id: p.id, amount: "", method: "", note: "" })} className={chip}><Wallet size={12} /> Autre versement</button>}
                   <button onClick={() => patch(p.id, { status: p.status === "active" ? "paused" : "active" }, p.status === "active" ? "Partenaire mis en pause." : "Partenaire réactivé.")}

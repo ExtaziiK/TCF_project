@@ -27,6 +27,14 @@ export const PLAN_KEYS = ["Starter", "Pro", "Ultimate"];
 // The default grid offered at activation (owner, 2026-11-30); each partner gets
 // their own amounts, set by the owner when approving them.
 export const DEFAULT_COMMISSIONS = { Starter: 500, Pro: 1000, Ultimate: 2500 };
+// Brackets (owner, 2026-11-30): within each calendar month, a partner's first
+// DEFAULT_THRESHOLD sales earn the base grid above; from the next one on, the
+// higher grid below. The count starts again every month, and a sale keeps the
+// level it was made at. Stored with the base grid in partners.commissions as
+// { Starter, Pro, Ultimate, threshold, above: { Starter, Pro, Ultimate } };
+// a partner without them gets these defaults.
+export const DEFAULT_THRESHOLD = 10;
+export const DEFAULT_ABOVE = { Starter: 600, Pro: 1200, Ultimate: 2800 };
 export const COMMISSION_CURRENCY = "DZD";
 
 // Points (owner, 2026-11-30): the same for every partner, on top of the
@@ -49,11 +57,45 @@ export function planKey(label) {
 }
 
 // The partner's rate for a plan, in dinars (their own table, else the default).
-export function commissionForPlan(partner, label) {
+// The partner's full grid, defaults filled in: { base, above, threshold }.
+export function commissionGrid(partner) {
+  const c = partner?.commissions || {};
+  const pick = (src, fallback) => Object.fromEntries(PLAN_KEYS.map((k) => {
+    const n = Number(src?.[k]);
+    return [k, Number.isFinite(n) && n >= 0 ? n : fallback[k]];
+  }));
+  const t = Number(c.threshold);
+  return {
+    base: pick(c, DEFAULT_COMMISSIONS),
+    above: pick(c.above, DEFAULT_ABOVE),
+    threshold: Number.isInteger(t) && t >= 0 ? t : DEFAULT_THRESHOLD,
+  };
+}
+
+// The partner's rate for a plan, in dinars, for the rank-th sale of the month
+// (1 = first): the base grid up to the threshold, the higher grid after it.
+export function commissionForPlan(partner, label, rank = 1) {
   const key = planKey(label);
   if (!key) return 0;
-  const own = Number(partner?.commissions?.[key]);
-  return Number.isFinite(own) && own >= 0 ? own : DEFAULT_COMMISSIONS[key];
+  const g = commissionGrid(partner);
+  return (rank > g.threshold ? g.above : g.base)[key];
+}
+
+// [start, end) ISO bounds of the calendar month of `when` (UTC).
+export function monthBounds(when = new Date()) {
+  const d = new Date(when);
+  const start = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+  const end = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1));
+  return [start.toISOString(), end.toISOString()];
+}
+
+// How many sales the partner already has in the month of `when` — the next
+// sale's rank is this + 1.
+export async function salesInMonth(admin, partnerId, when = new Date()) {
+  const [from, to] = monthBounds(when);
+  const { count } = await admin.from("partner_sales").select("id", { count: "exact", head: true })
+    .eq("partner_id", partnerId).gte("occurred_at", from).lt("occurred_at", to);
+  return count || 0;
 }
 
 // "Imen B." — what the partner sees of a buyer: the first name and the
@@ -103,7 +145,9 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
       }
     }
     if (!partner || partner.status !== "active" || partner.user_id === buyerUserId) return null;
-    const commission = commissionForPlan(partner, plan);
+    // Its rank in the partner's month decides its bracket, frozen with the sale.
+    const rank = (await salesInMonth(admin, partner.id, occurredAt || new Date())) + 1;
+    const commission = commissionForPlan(partner, plan, rank);
     const points = pointsForPlan(plan);
     if (!commission && !points) return null;
 
@@ -256,7 +300,7 @@ const TEXT = {
     acceptedSubject: "Bienvenue parmi les partenaires de TCF Passerelle",
     yourLink: "Votre lien de parrainage, à partager avec vos élèves, vos amis ou votre audience :",
     linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
-    earn: (c) => `Vous gagnez **${c.Starter} DA** par forfait Starter, **${c.Pro} DA** par Pro et **${c.Ultimate} DA** par Ultimate, sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
+    earn: (g) => `Vous gagnez **${g.base.Starter} DA** par forfait Starter, **${g.base.Pro} DA** par Pro et **${g.base.Ultimate} DA** par Ultimate pour vos ${g.threshold} premières ventes de chaque mois, puis **${g.above.Starter} DA**, **${g.above.Pro} DA** et **${g.above.Ultimate} DA** à partir de la ${g.threshold + 1}e vente du mois — sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
     points: "En plus, chaque forfait vous rapporte des points : **8** pour un Starter, **15** pour un Pro, **40** pour un Ultimate. Tous les **500 points**, vous recevez un **bonus de 5 000 DA**, ajouté à votre solde.",
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
@@ -272,7 +316,7 @@ const TEXT = {
     acceptedSubject: "Welcome to the TCF Passerelle partner programme",
     yourLink: "Your referral link, to share with your students, friends or audience:",
     linkHow: (pct) => `Everyone who creates their account through this link is tied to you for good${pct ? `, and gets **${pct}% off** (code **` : ""}`,
-    earn: (c) => `You earn **${c.Starter} DA** per Starter pass, **${c.Pro} DA** per Pro and **${c.Ultimate} DA** per Ultimate, on every purchase these people make, for life. Your earnings are paid on the 28th of each month, once your balance reaches 5,000 DA.`,
+    earn: (g) => `You earn **${g.base.Starter} DA** per Starter pass, **${g.base.Pro} DA** per Pro and **${g.base.Ultimate} DA** per Ultimate for your first ${g.threshold} sales each month, then **${g.above.Starter} DA**, **${g.above.Pro} DA** and **${g.above.Ultimate} DA** from sale ${g.threshold + 1} of the month — on every purchase these people make, for life. Your earnings are paid on the 28th of each month, once your balance reaches 5,000 DA.`,
     points: "On top of that, every pass earns you points: **8** for a Starter, **15** for a Pro, **40** for an Ultimate. Every **500 points**, you get a **5,000 DA bonus**, added to your balance.",
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
@@ -285,6 +329,13 @@ const TEXT = {
 const textFor = (lang) => TEXT[lang === "en" ? "en" : "fr"];
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 const para = (s) => String(s).split(/\n\s*\n/).filter((p) => p.trim()).map((p) => `<p style="margin:0 0 14px 0;">${inline(p.trim())}</p>`).join("");
+
+const fmt = (n) => Number(n).toLocaleString("fr-FR");
+const formatGrid = (g) => ({
+  threshold: g.threshold,
+  base: Object.fromEntries(Object.entries(g.base).map(([k, v]) => [k, fmt(v)])),
+  above: Object.fromEntries(Object.entries(g.above).map(([k, v]) => [k, fmt(v)])),
+});
 
 // Right after applying.
 export function receivedEmail(app) {
@@ -308,7 +359,7 @@ export function acceptedEmail({ app, partner, message }) {
     ${partner.code ? `${para(T.yourLink)}<p style="margin:-4px 0 18px 0;text-align:center;"><a href="${referralUrl(partner.code)}" style="color:#2563eb;font-weight:600;word-break:break-all;">${escapeHtml(referralUrl(partner.code))}</a></p>
     ${para(T.linkHow(partner.discount_pct ? Number(partner.discount_pct) : null) + (partner.discount_pct ? `${partner.code}**).` : "."))}
     ${partner.discount_pct ? codeBox(partner.code) : ""}
-    ${para(T.earn(Object.fromEntries(Object.entries({ ...DEFAULT_COMMISSIONS, ...(partner.commissions || {}) }).map(([k, v]) => [k, Number(v).toLocaleString("fr-FR")]))))}
+    ${para(T.earn(formatGrid(commissionGrid(partner))))}
     ${para(T.points)}` : ""}
     ${para(T.spaceHow(partner.email))}
     ${para(T.terms)}

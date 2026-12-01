@@ -72,7 +72,10 @@ export function EspacePartenaire() {
   // the partner gives a discount.
   const refUrl = p.code ? `${window.location.origin}/?ref=${encodeURIComponent(p.code)}` : null;
   const totals = summary.totals || { sales: 0, commission: 0, paid: 0, due: 0 };
-  const rates = p.commissions || {};
+  // Earnings grid: each month, sales 1..threshold earn « base », the next ones « above ».
+  const grid = p.grid || { base: {}, above: {}, threshold: 10 };
+  const thisMonth = new Date().toISOString().slice(0, 7);
+  const salesThisMonth = (summary.months || []).find((m) => m.month === thisMonth)?.sales || 0;
   const dzd = (n) => money(n, "DZD");
 
   return (
@@ -107,11 +110,31 @@ export function EspacePartenaire() {
             </Card>
             <Card className="p-6">
               <p className={`text-xs font-bold uppercase tracking-widest flex items-center gap-2 ${c.faint}`}><Wallet size={14} /> {t("Vos gains par forfait")}</p>
-              <dl className="mt-3 space-y-2.5 text-sm">
-                {["Starter", "Pro", "Ultimate"].map((k) => (
-                  <div key={k} className="flex justify-between gap-3"><dt className={c.sub}>{k}</dt><dd className={`font-display font-bold ${c.text}`}>{dzd(rates[k] ?? 0)} <span className="text-xs font-semibold text-amber-600">+{PLAN_POINTS[k]} pts</span></dd></div>
-                ))}
-              </dl>
+              <table className="mt-3 w-full text-sm">
+                <thead>
+                  <tr className={`text-[11px] ${c.faint}`}>
+                    <th className="text-left font-semibold pb-1.5" />
+                    <th className="text-right font-semibold pb-1.5">{t("1re à")} {grid.threshold}{t("e vente du mois")}</th>
+                    <th className="text-right font-semibold pb-1.5">{t("À partir de la")} {grid.threshold + 1}{t("e")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {["Starter", "Pro", "Ultimate"].map((k) => (
+                    <tr key={k}>
+                      <td className={`py-1 ${c.sub}`}>{k} <span className="text-[11px] font-semibold text-amber-600">+{PLAN_POINTS[k]} pts</span></td>
+                      <td className={`py-1 text-right font-display font-bold ${c.text}`}>{dzd(grid.base[k] ?? 0)}</td>
+                      <td className="py-1 text-right font-display font-bold text-emerald-600">{dzd(grid.above[k] ?? 0)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {/* Where they stand this month: the bracket resets on the 1st. */}
+              <p className={`mt-3 text-sm ${c.sub}`}>
+                {t("Ce mois-ci :")} <strong className={c.text}>{salesThisMonth} {t(salesThisMonth > 1 ? "ventes" : "vente")}</strong>
+                {salesThisMonth < grid.threshold
+                  ? <> — {t("encore")} {grid.threshold - salesThisMonth} {t("avant le palier 2.")}</>
+                  : <> — <strong className="text-emerald-600">{t("palier 2 atteint !")}</strong></>}
+              </p>
               <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.")}</p>
             </Card>
           </div>
@@ -209,7 +232,7 @@ export function EspacePartenaire() {
                 {(summary.byPlan || []).map((b) => (
                   <div key={b.plan} className="flex items-center justify-between gap-3 py-2 text-sm">
                     <span className={`font-semibold ${c.text}`}>{b.plan}</span>
-                    <span className={c.sub}>{b.sales} × {dzd(rates[b.plan] ?? 0)}</span>
+                    <span className={c.sub}>{b.sales} {t(b.sales > 1 ? "ventes" : "vente")}</span>
                     <span className={`font-semibold ${b.commission ? "text-emerald-600" : c.faint}`}>{dzd(b.commission)}</span>
                   </div>
                 ))}
