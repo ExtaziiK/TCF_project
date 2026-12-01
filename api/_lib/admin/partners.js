@@ -165,7 +165,7 @@ async function payout(req, res, actor) {
     created_by: actor.id,
   };
   const { error } = await admin.from("partner_payouts").insert(row);
-  if (error?.code === "23505") throw new HttpError(409, "Ce mois est déjà marqué comme payé.");
+  if (error?.code === "23505") throw new HttpError(409, "Un versement du solde a déjà été enregistré ce mois-ci pour ce partenaire : utilisez « Autre versement » pour un complément.");
   if (error) throw new HttpError(502, error.message);
   await audit(actor, "partner-payout", row.partner_id, { amount: row.amount, currency, method: row.method, period });
   return res.status(200).json({ ok: true });

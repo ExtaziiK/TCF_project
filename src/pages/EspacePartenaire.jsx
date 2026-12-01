@@ -3,6 +3,7 @@ import { Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn, Pill } from "@/components/common";
 import { getPartnerSpace, invitePartnerUser } from "@/services/partnerService";
+import { pathForRoute } from "@/constants/seo";
 
 // « Espace partenaire » — what an activated partner sees once signed in with the
 // address they applied with (api/_lib/public/partner.js, GET): their code and
@@ -109,7 +110,7 @@ export function EspacePartenaire() {
                   <div key={k} className="flex justify-between gap-3"><dt className={c.sub}>{k}</dt><dd className={`font-display font-bold ${c.text}`}>{dzd(rates[k] ?? 0)}</dd></div>
                 ))}
               </dl>
-              <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé chaque mois.")}</p>
+              <p className={`mt-3 text-xs ${c.faint}`}>{t("Sur chaque achat de vos filleuls, par carte ou en dinars, à vie. Versé le 28 de chaque mois, dès 5 000 DA.")}</p>
             </Card>
           </div>
         ) : p.kind === "school" ? (
@@ -150,6 +151,18 @@ export function EspacePartenaire() {
                   </Card>
                 ))}
               </div>
+              {/* When the next payment comes, and the minimum that gates it
+                  (partner terms, section 5). */}
+              {totals.nextPayout && (
+                <p className={`text-sm flex items-start gap-2 ${c.sub}`}>
+                  <CalendarDays size={15} className="text-blue-600 shrink-0 mt-0.5" aria-hidden="true" />
+                  <span>
+                    {t("Prochain versement :")} <strong className={c.text}>{date(totals.nextPayout)}</strong>
+                    {totals.due > 0 && totals.due < (totals.minimum || 5000) && <> — {t("votre solde sera versé dès qu'il atteindra")} {dzd(totals.minimum || 5000)}.</>}
+                    {" "}<a href={pathForRoute("partner-program")} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">{t("Conditions du programme")}</a>
+                  </span>
+                </p>
+              )}
             </>
           )}
 
@@ -187,6 +200,7 @@ export function EspacePartenaire() {
                     <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
                     {m.settled
                       ? <Pill tone="green">{t("Payé le")} {date(m.paidAt)}</Pill>
+                      : m.paid > 0 ? <Pill tone="amber">{t("Payé en partie")}</Pill>
                       : m.commission > 0 ? <Pill tone="amber">{t("À recevoir")}</Pill> : null}
                   </div>
                 ))}

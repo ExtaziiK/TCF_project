@@ -112,6 +112,12 @@ export const ROUTE_META = {
     description:
       "Écoles de langues, centres de formation et créateurs de contenu : devenez partenaire de TCF Passerelle et préparez vos élèves ou votre audience au TCF Canada.",
   },
+  "partner-program": {
+    path: "/programme-partenaire",
+    title: "Programme partenaire : comment ça marche et conditions",
+    description:
+      "Comment fonctionne le programme partenaire de TCF Passerelle : lien de parrainage, filleuls, rémunération sur chaque abonnement, versements le 28 de chaque mois, et conditions.",
+  },
   // Route-guarded (AUTHENTICATED in rbac.js), so a crawler only ever reaches
   // the visitors' pitch here — noindex, per the policy at the top of this file.
   // Same for the archives below (sujets-ee / sujets-eo): signed-in only now.

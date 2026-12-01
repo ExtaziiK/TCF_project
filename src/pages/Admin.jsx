@@ -2796,6 +2796,7 @@ function PartnerApplications({ onCount }) {
                     )}
                     {field("Code souhaité", x.desired_code)}
                     {field("Paiement", [PAYOUT_LABELS[x.payout_method], x.payout_details].filter(Boolean).join(" · "))}
+                    {field("Conditions acceptées", x.terms_version ? `version ${x.terms_version} · ${when(x.terms_accepted_at)}` : null)}
                     {x.message && <p className={`text-sm mt-2 whitespace-pre-wrap border-l-2 border-blue-600/40 pl-3 ${c.text}`}>{x.message}</p>}
                   </div>
 
@@ -2850,7 +2851,7 @@ function PartnerApplications({ onCount }) {
 // Teachers and creators earn a fixed amount in dinars per plan on every
 // purchase of the accounts they bring (prefilled with the defaults); a discount
 // for their students is optional — only then is their code created in Stripe.
-const PLAN_COMMISSIONS = { Starter: 300, Pro: 800, Ultimate: 1800 }; // = DEFAULT_COMMISSIONS in api/_lib/partners.js
+const PLAN_COMMISSIONS = { Starter: 500, Pro: 1000, Ultimate: 2500 }; // = DEFAULT_COMMISSIONS in api/_lib/partners.js
 function ActivatePanel({ app, onDone, onCancel }) {
   const { c, notify } = useApp();
   const withCode = ["teacher", "creator"].includes(app.kind) && !!app.desired_code;
@@ -2957,9 +2958,11 @@ function DeclinePanel({ app, onDone, onCancel }) {
 }
 
 // « Partenaires actifs »: per partner, their rates, what they earned, what was
-// paid and what is still owed — and the monthly statement the owner settles at
-// the end of each month (« Marquer comme payé » records a payout for that
-// month, which the partner sees as « Payé le … »). All amounts in dinars.
+// paid and what is still owed. Partners are paid on the 28th once their
+// balance reaches 5 000 DA (PAYOUT_MINIMUM, api/_lib/partners.js); « Payer le
+// solde » records one payout for the month it is made in, and the statement
+// marks the months it covers, oldest first, as « Payé le … ». In dinars.
+const PAYOUT_MINIMUM = 5000; // = PAYOUT_MINIMUM in api/_lib/partners.js
 const monthLabel = (ym) => new Date(`${ym}-01T12:00:00`).toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
 
 function ActivePartners() {
@@ -2967,7 +2970,7 @@ function ActivePartners() {
   const [partners, setPartners] = useState(null);
   const [error, setError] = useState(null);
   const [open, setOpen] = useState(null); // partner id whose sales are shown
-  const [settle, setSettle] = useState(null); // { id, month, amount, method, note }
+  const [settle, setSettle] = useState(null); // « Payer le solde »: { id, amount, method, note }
   const [pay, setPay] = useState(null); // free payout: { id, amount, method, note }
   const [rates, setRates] = useState(null); // { id, Starter, Pro, Ultimate }
 
@@ -2978,8 +2981,9 @@ function ActivePartners() {
   useEffect(() => { load(); }, []);
 
   const saveSettle = async () => {
-    const r = await recordPartnerPayout({ partnerId: settle.id, amount: Number(settle.amount), currency: "DZD", period: settle.month, method: settle.method || null, note: settle.note || null });
-    notify(r.ok ? `${monthLabel(settle.month)} marqué comme payé.` : r.error || "Enregistrement refusé.");
+    const period = new Date().toISOString().slice(0, 7); // the month the payout is made in
+    const r = await recordPartnerPayout({ partnerId: settle.id, amount: Number(settle.amount), currency: "DZD", period, method: settle.method || null, note: settle.note || null });
+    notify(r.ok ? "Versement enregistré : le partenaire le voit dans son espace." : r.error || "Enregistrement refusé.");
     if (r.ok) { setSettle(null); load(); }
   };
   const savePayout = async () => {
@@ -3006,7 +3010,10 @@ function ActivePartners() {
       {Object.entries(PAYOUT_LABELS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
     </select>
   );
-  const owedTotal = (partners || []).reduce((n, p) => n + Math.max(0, p.summary?.totals?.due || 0), 0);
+  const dues = (partners || []).map((p) => Math.max(0, p.summary?.totals?.due || 0));
+  const payableTotal = dues.filter((d) => d >= PAYOUT_MINIMUM).reduce((n, d) => n + d, 0);
+  const carriedTotal = dues.filter((d) => d > 0 && d < PAYOUT_MINIMUM).reduce((n, d) => n + d, 0);
+  const nextPayout = partners?.[0]?.summary?.totals?.nextPayout;
 
   return (
     <Card className="p-6">
@@ -3018,7 +3025,10 @@ function ActivePartners() {
         <EmptyState icon={Handshake} title="Aucun partenaire actif." sub="Activez un espace depuis une demande, dans « Demandes »." />
       ) : (
         <div className="space-y-3">
-          <p className={`text-sm ${c.sub}`}>Total à payer à tous les partenaires : <strong className={owedTotal > 0 ? "text-amber-600" : c.text}>{dzd(owedTotal)}</strong></p>
+          <p className={`text-sm ${c.sub}`}>
+            À payer{nextPayout ? ` le ${new Date(`${nextPayout}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}` : ""} : <strong className={payableTotal > 0 ? "text-amber-600" : c.text}>{dzd(payableTotal)}</strong>
+            {carriedTotal > 0 && <> · reporté (soldes sous {dzd(PAYOUT_MINIMUM)}) : <strong className={c.text}>{dzd(carriedTotal)}</strong></>}
+          </p>
           {partners.map((p) => {
             const K = PARTNER_KINDS[p.kind] || PARTNER_KINDS.other;
             const tot = p.summary?.totals || { sales: 0, commission: 0, paid: 0, due: 0 };
@@ -3067,23 +3077,31 @@ function ActivePartners() {
                           <span className={`flex-1 min-w-[8rem] capitalize ${c.text}`}>{monthLabel(m.month)}</span>
                           <span className={c.sub}>{m.sales} vente{m.sales > 1 ? "s" : ""}</span>
                           <span className={`w-28 text-right font-semibold ${c.text}`}>{dzd(m.commission)}</span>
-                          {m.settled ? (
-                            <Pill tone="green">Payé le {new Date(m.paidAt).toLocaleDateString("fr-FR")}</Pill>
-                          ) : m.due > 0 && !(settle?.id === p.id && settle.month === m.month) ? (
-                            <Btn small icon={Check} onClick={() => setSettle({ id: p.id, month: m.month, amount: String(m.due), method: "baridimob", note: "" })}>Marquer comme payé · {dzd(m.due)}</Btn>
-                          ) : null}
-                          {settle?.id === p.id && settle.month === m.month && (
-                            <div className="w-full flex items-end gap-2 flex-wrap pb-1">
-                              <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant (DA)</span><input type="number" min={0} value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })} className={`${inp} w-28`} /></label>
-                              <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(settle.method, (v) => setSettle({ ...settle, method: v }))}</label>
-                              <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={settle.note} onChange={(e) => setSettle({ ...settle, note: e.target.value })} placeholder="ex. référence du virement" className={`${inp} w-full`} /></label>
-                              <Btn small icon={Save} disabled={!(Number(settle.amount) > 0)} onClick={saveSettle}>Confirmer</Btn>
-                              <Btn small variant="ghost" onClick={() => setSettle(null)}>Annuler</Btn>
-                            </div>
-                          )}
+                          {m.settled
+                            ? <Pill tone="green">Payé le {new Date(m.paidAt).toLocaleDateString("fr-FR")}</Pill>
+                            : m.paid > 0 ? <Pill tone="amber">Payé en partie · reste {dzd(m.due)}</Pill>
+                            : m.commission > 0 ? <Pill tone="amber">À payer</Pill> : null}
                         </div>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {p.code && tot.due > 0 && settle?.id !== p.id && (
+                  <div className="mt-3 flex items-center gap-2 flex-wrap">
+                    <Btn small icon={Check} variant={tot.due >= PAYOUT_MINIMUM ? undefined : "ghost"} onClick={() => setSettle({ id: p.id, amount: String(tot.due), method: "baridimob", note: "" })}>
+                      {tot.due >= PAYOUT_MINIMUM ? "Payer le solde" : "Payer quand même"} · {dzd(tot.due)}
+                    </Btn>
+                    {tot.due < PAYOUT_MINIMUM && <span className={`text-xs ${c.faint}`}>Sous le minimum de {dzd(PAYOUT_MINIMUM)} : reporté au prochain 28.</span>}
+                  </div>
+                )}
+                {settle?.id === p.id && (
+                  <div className="mt-3 flex items-end gap-2 flex-wrap">
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Montant versé (DA)</span><input type="number" min={0} value={settle.amount} onChange={(e) => setSettle({ ...settle, amount: e.target.value })} className={`${inp} w-32`} /></label>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Moyen</span>{methodSelect(settle.method, (v) => setSettle({ ...settle, method: v }))}</label>
+                    <label className="text-xs flex-1 min-w-[140px]"><span className={`block mb-1 font-semibold ${c.sub}`}>Note</span><input value={settle.note} onChange={(e) => setSettle({ ...settle, note: e.target.value })} placeholder="ex. référence du virement" className={`${inp} w-full`} /></label>
+                    <Btn small icon={Save} disabled={!(Number(settle.amount) > 0)} onClick={saveSettle}>Confirmer le versement</Btn>
+                    <Btn small variant="ghost" onClick={() => setSettle(null)}>Annuler</Btn>
                   </div>
                 )}
 

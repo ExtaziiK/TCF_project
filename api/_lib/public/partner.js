@@ -45,6 +45,11 @@ const LINK_KEYS = ["instagram", "youtube", "tiktok", "other"];
 // Who gets a promo code of their own (schools sign a group agreement instead).
 export const CODE_KINDS = ["teacher", "creator"];
 export const CODE_RE = /^[A-Z0-9]{4,15}$/;
+// The partner terms in force (src/constants/partnerTerms.js — keep in step;
+// tests/partner-application.test.mjs checks they match). An application must
+// have accepted exactly this version: a page left open across a change of
+// terms is asked to reload rather than recorded against the wrong text.
+export const PARTNER_TERMS_VERSION = "2026-11-30";
 
 const clip = (v, n) => String(v ?? "").trim().slice(0, n);
 const orNull = (v) => (v ? v : null);
@@ -55,6 +60,8 @@ const oneOf = (v, list) => (list.includes(v) ? v : null);
 export function cleanApplication(b = {}) {
   const kind = Object.hasOwn(KIND_LABELS, b.kind) ? b.kind : null;
   if (!kind) return { error: "Choisissez le type de partenariat." };
+  if (b.termsAccepted !== true) return { error: "Lisez et acceptez les conditions du programme partenaire pour envoyer votre demande." };
+  if (b.termsVersion !== PARTNER_TERMS_VERSION) return { error: "Les conditions du programme ont changé : rechargez la page pour lire et accepter la nouvelle version." };
   const name = clip(b.name, 120);
   const email = clip(b.email, 200);
   const country = clip(b.country, 60);
@@ -70,6 +77,8 @@ export function cleanApplication(b = {}) {
     city: orNull(clip(b.city, 80)),
     message: orNull(clip(b.message, 3000)),
     lang: b.lang === "en" ? "en" : "fr",
+    terms_version: PARTNER_TERMS_VERSION,
+    terms_accepted_at: new Date().toISOString(),
   };
   const links = () => {
     const raw = typeof b.links === "object" && b.links ? b.links : {};
@@ -139,6 +148,7 @@ export function applicationLines(row) {
     ["Code souhaité", row.desired_code],
     ["Paiement", PAYOUT_METHODS[row.payout_method]],
     ["Langue du formulaire", row.lang === "en" ? "anglais" : null],
+    ["Conditions acceptées", row.terms_version ? `version ${row.terms_version}` : null],
   ].filter(([, v]) => v);
 }
 
@@ -389,7 +399,13 @@ export default async function partner(req, res) {
     }
     row.user_id = user?.id || null;
 
-    const { error: rowError } = await admin.from("partner_applications").insert(row);
+    let { error: rowError } = await admin.from("partner_applications").insert(row);
+    // The terms columns arrive with 20261203_partner_terms.sql: until then,
+    // keep the application rather than lose it (the email still carries it).
+    if (rowError && /terms_(version|accepted_at)/.test(rowError.message || "")) {
+      const { terms_version: _v, terms_accepted_at: _a, ...rest } = row; // eslint-disable-line no-unused-vars
+      ({ error: rowError } = await admin.from("partner_applications").insert(rest));
+    }
     if (rowError?.code === "23505") return res.status(409).json({ error: "Ce code est déjà pris. Choisissez-en un autre." });
     if (rowError) console.warn("partner: partner_applications:", rowError.message);
 

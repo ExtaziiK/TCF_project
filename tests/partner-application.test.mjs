@@ -7,7 +7,8 @@ process.env.VITE_SUPABASE_URL ??= "https://example.supabase.co";
 process.env.SUPABASE_SERVICE_ROLE_KEY ??= "test";
 const { cleanApplication, applicationLines } = await import("../api/_lib/public/partner.js");
 
-const base = { name: "Samira B.", email: "samira@ecole.dz", country: "Algérie" };
+const { PARTNER_TERMS_VERSION } = await import("../api/_lib/public/partner.js");
+const base = { name: "Samira B.", email: "samira@ecole.dz", country: "Algérie", termsAccepted: true, termsVersion: PARTNER_TERMS_VERSION };
 
 test("a school needs its name and a WhatsApp number, and the number becomes international", () => {
   assert.match(cleanApplication({ ...base, kind: "school", phone: "0555 12 34 56" }).error, /établissement/);
@@ -62,7 +63,7 @@ test("the email lines carry only what was filled in, never the payout details", 
     audienceSize: "10 000 à 100 000", payoutMethod: "bank", payoutDetails: "RIB 0012 3456 7890",
   });
   const lines = applicationLines(row);
-  assert.deepEqual(lines.map(([k]) => k), ["Type", "Pays", "Liens", "Audience", "Code souhaité", "Paiement"]);
+  assert.deepEqual(lines.map(([k]) => k), ["Type", "Pays", "Liens", "Audience", "Code souhaité", "Paiement", "Conditions acceptées"]);
   assert.ok(!lines.some(([, v]) => String(v).includes("0012 3456 7890")));
 });
 
@@ -92,4 +93,16 @@ test("an existing account can be tied through a link only if it has never paid",
   assert.ok(hasNeverPaid({ role: "moderator" }));
   assert.ok(!hasNeverPaid({ plan: "Premium", plan_label: "Pro", premium_until: "2026-12-01" }));
   assert.ok(!hasNeverPaid({ plan: "Basic", plan_label: "Starter", premium_until: "2026-01-01" }), "an expired pass still means they were ours");
+});
+
+test("an application must accept the published partner terms, in their current version", async () => {
+  const { readFileSync } = await import("node:fs");
+  const published = /PARTNER_TERMS_VERSION = "([^"]+)"/.exec(readFileSync(new URL("../src/constants/partnerTerms.js", import.meta.url), "utf8"))[1];
+  assert.equal(PARTNER_TERMS_VERSION, published, "api/_lib/public/partner.js and src/constants/partnerTerms.js must name the same version");
+  const app = { ...base, kind: "other", message: "Un salon étudiant" };
+  assert.match(cleanApplication({ ...app, termsAccepted: false }).error, /conditions/);
+  assert.match(cleanApplication({ ...app, termsVersion: "2020-01-01" }).error, /rechargez la page/);
+  const { row } = cleanApplication(app);
+  assert.equal(row.terms_version, published);
+  assert.ok(Date.parse(row.terms_accepted_at));
 });

@@ -1,0 +1,101 @@
+// Programme partenaire — « Comment ça marche » and the conditions a partner
+// accepts when applying (src/pages/Partenaires.jsx, « J'ai lu et j'accepte »).
+//
+// Same rules as the CGU (src/constants/terms.js): the French text below is the
+// agreement; en.js carries an English courtesy translation and the page says
+// the French version prevails. The page /programme-partenaire renders this one
+// source, so the text accepted is provably the text published.
+//
+// PARTNER_TERMS_VERSION is stored with every application (partner_applications.
+// terms_version). Change the wording → bump the version AND the copy in
+// api/_lib/public/partner.js (PARTNER_TERMS_VERSION), which refuses any other.
+// tests/partner-application.test.mjs checks the two match.
+//
+// The numbers here are the code's: payout on the 28th, 5 000 DA minimum
+// (api/_lib/partners.js PAYOUT_DAY / PAYOUT_MINIMUM), referral remembered 60
+// days (src/utils/referral.js), new accounts = created in the last 7 days.
+// Amounts per pass are NOT published (owner's choice): each partner's are set
+// at activation and shown in their space.
+
+export const PARTNER_TERMS_VERSION = "2026-11-30";
+export const PARTNER_TERMS_UPDATED = "30 novembre 2026";
+
+// « Comment ça marche », in five steps.
+export const PARTNER_STEPS = [
+  { t: "Vous postulez", d: "Remplissez le formulaire « Devenir partenaire » et choisissez le mot qui formera votre lien de parrainage." },
+  { t: "Nous faisons connaissance", d: "Notre équipe vous recontacte sous 48 h, par email ou WhatsApp, pour un court rendez-vous." },
+  { t: "Votre espace est activé", d: "Vous recevez votre lien de parrainage et l'accès à votre espace partenaire, avec la rémunération convenue pour chaque forfait." },
+  { t: "Vos filleuls s'abonnent", d: "Chaque personne qui crée son compte par votre lien, ou que vous invitez, devient votre filleul. Chacun de ses achats vous rapporte, à vie." },
+  { t: "Vous êtes payé le 28", d: "Vos gains sont versés le 28 de chaque mois par virement bancaire ou BaridiMob / CCP, dès que votre solde atteint 5 000 DA." },
+];
+
+export const PARTNER_TERMS_SECTIONS = [
+  {
+    t: "1. Le programme",
+    p: [
+      "Le programme partenaire de TCF Passerelle permet aux écoles et centres de langues, aux professeurs de français, aux créateurs de contenu et à d'autres organismes de recommander la plateforme et d'être récompensés pour les abonnements qu'ils apportent.",
+      "L'inscription au programme est gratuite et sans engagement. Être partenaire ne fait pas de vous un salarié, un mandataire ou un représentant de TCF Passerelle : vous agissez en votre nom propre.",
+    ],
+  },
+  {
+    t: "2. Candidature et activation",
+    p: [
+      "Vous postulez au moyen du formulaire « Devenir partenaire ». Nous étudions chaque demande et pouvons l'accepter ou la refuser librement, sans avoir à motiver notre décision.",
+      "Si votre demande est acceptée, nous activons votre espace partenaire et vous communiquons par email votre lien de parrainage et votre rémunération. Votre espace est accessible en vous connectant avec l'adresse email indiquée dans votre demande.",
+    ],
+  },
+  {
+    t: "3. Votre lien de parrainage et vos filleuls",
+    p: [
+      "Votre lien de parrainage (par exemple tcfpasserelle.com/?ref=VOTRECODE) est mémorisé pendant 60 jours sur l'appareil de la personne qui l'ouvre.",
+      "Devient votre filleul : toute personne qui crée son compte après avoir ouvert votre lien, toute personne que vous invitez depuis votre espace et qui active son compte, ainsi que toute personne déjà inscrite qui n'a jamais payé d'abonnement et qui ouvre votre lien.",
+      "Un compte ne peut être rattaché qu'à un seul partenaire : le premier qui l'a amené. Ne deviennent pas vos filleuls les personnes qui ont déjà payé un abonnement avant d'ouvrir votre lien, ni votre propre compte : vos achats personnels ne vous rapportent rien.",
+    ],
+  },
+  {
+    t: "4. Votre rémunération",
+    p: [
+      "Vous êtes récompensé pour chaque forfait (Starter, Pro ou Ultimate) acheté par vos filleuls, par carte bancaire ou en dinars, et ce pour tous leurs achats, aussi longtemps que votre partenariat est actif.",
+      "Le montant gagné pour chaque forfait est fixé individuellement lors de l'activation de votre espace, et vous est communiqué par écrit. Il apparaît à tout moment dans votre espace partenaire, avec le détail de chaque vente.",
+      "Nous pouvons faire évoluer votre rémunération pour l'avenir, après vous en avoir informé par email : les ventes déjà réalisées gardent le montant en vigueur au moment de l'achat. Un achat remboursé ou annulé ne donne lieu à aucune rémunération ; s'il avait déjà été compté, il est déduit de votre solde.",
+    ],
+  },
+  {
+    t: "5. Versements",
+    p: [
+      "Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA. En dessous de ce montant, votre solde est reporté au versement suivant, sans rien perdre.",
+      "Les versements se font par virement bancaire ou par BaridiMob / CCP, selon votre préférence. Vous vous engagez à nous communiquer des coordonnées exactes : un versement effectué sur les coordonnées que vous avez fournies est réputé reçu.",
+      "Chaque versement apparaît dans votre espace partenaire. Il vous appartient de déclarer ces revenus conformément à la réglementation qui s'applique à vous.",
+    ],
+  },
+  {
+    t: "6. Vos engagements",
+    p: [
+      "Vous présentez TCF Passerelle de façon honnête et exacte. Vous ne promettez jamais un score, un niveau, un visa ou une admission, et vous ne laissez pas entendre que TCF Passerelle est affilié à France Éducation international, à IRCC ou à un centre d'examen officiel : ce n'est pas le cas.",
+      "Sur les réseaux sociaux, vous signalez clairement le partenariat (par exemple « partenariat » ou « #pub »).",
+      "Vous n'envoyez pas de messages non sollicités en masse (spam), vous n'invitez que des personnes qui ont accepté de recevoir l'invitation, et vous n'utilisez pas le nom TCF Passerelle dans des publicités payantes sans notre accord écrit.",
+      "Toute manœuvre visant à obtenir une rémunération indue (faux comptes, achats pour soi-même par personne interposée, filleuls fictifs) est interdite.",
+    ],
+  },
+  {
+    t: "7. Données personnelles",
+    p: [
+      "Dans votre espace, vous voyez de vos filleuls uniquement leur prénom et l'initiale de leur nom, ainsi que les forfaits achetés et ce qu'ils vous ont rapporté. Vous ne recevez ni leur adresse email, ni leurs résultats, ni leurs coordonnées de paiement.",
+      "Les adresses que vous saisissez pour inviter des élèves servent uniquement à leur envoyer l'invitation. Nous traitons vos propres données (identité, coordonnées, coordonnées de versement) pour gérer votre partenariat, conformément à notre politique de confidentialité.",
+    ],
+  },
+  {
+    t: "8. Suspension et fin du partenariat",
+    p: [
+      "Vous pouvez mettre fin à votre partenariat à tout moment en nous écrivant. Nous pouvons également y mettre fin, ou le suspendre, notamment en cas de non-respect des présentes conditions.",
+      "Pendant une suspension, et après la fin du partenariat, les nouveaux achats ne vous rapportent plus rien. Le solde déjà gagné vous est versé à la date de versement suivante, même s'il est inférieur à 5 000 DA — sauf s'il provient d'une manœuvre interdite par l'article 6, auquel cas il est annulé.",
+    ],
+  },
+  {
+    t: "9. Évolution des conditions",
+    p: [
+      "Ces conditions peuvent évoluer. Toute modification vous est annoncée par email avant de s'appliquer ; poursuivre le partenariat après cette date vaut acceptation. La version que vous avez acceptée en postulant est conservée avec votre demande.",
+      "Seule la version française de ces conditions fait foi ; la traduction anglaise est fournie à titre de courtoisie. Pour toute question : contact@tcfpasserelle.com.",
+    ],
+  },
+];

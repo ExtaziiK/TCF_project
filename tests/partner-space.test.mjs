@@ -18,8 +18,8 @@ test("plan names, old and new, map to the three passes", () => {
 });
 
 test("the commission is the partner's fixed amount for the plan, else the default", () => {
-  assert.deepEqual(DEFAULT_COMMISSIONS, { Starter: 300, Pro: 800, Ultimate: 1800 });
-  assert.equal(commissionForPlan({}, "Pro"), 800);
+  assert.deepEqual(DEFAULT_COMMISSIONS, { Starter: 500, Pro: 1000, Ultimate: 2500 });
+  assert.equal(commissionForPlan({}, "Pro"), 1000);
   assert.equal(commissionForPlan({ commissions: { Starter: 300, Pro: 900, Ultimate: 2000 } }, "VIP"), 2000);
   assert.equal(commissionForPlan({ commissions: { Pro: 0 } }, "Pro"), 0);
   assert.equal(commissionForPlan({}, "Passeport"), 0);
@@ -39,11 +39,36 @@ test("the monthly statement adds up per plan and per month, and knows what was p
     { occurred_at: "2026-11-20T10:00:00Z", plan_key: "Ultimate", commission: 1800 },
     { occurred_at: "2026-10-15T10:00:00Z", plan: "Première classe", commission: 800 },
   ];
-  const payouts = [{ amount: 800, currency: "DZD", period: "2026-10", paid_at: "2026-11-01T09:00:00Z" }];
-  const { totals, byPlan, months } = salesSummary(sales, payouts);
-  assert.deepEqual(totals, { sales: 4, commission: 3700, paid: 800, due: 2900, currency: "DZD" });
-  assert.deepEqual(byPlan.map((b) => `${b.plan} ${b.sales} ${b.commission}`), ["Starter 1 300", "Pro 2 1600", "Ultimate 1 1800"]);
-  assert.deepEqual(months.map((m) => `${m.month} ${m.sales} ${m.commission} ${m.settled ? "payé" : `dû ${m.due}`}`), ["2026-11 3 2900 dû 2900", "2026-10 1 800 payé"]);
+  const payouts = [{ amount: 800, currency: "DZD", period: "2026-11", paid_at: "2026-11-01T09:00:00Z" }];
+  const { totals, byPlan, months } = salesSummary(sales, payouts, new Date("2026-11-30T12:00:00Z"));
+  assert.equal(totals.commission, 3700);
+  assert.equal(totals.paid, 800);
+  assert.equal(totals.due, 2900);
+  assert.equal(totals.payable, false, "2 900 DA is under the 5 000 DA minimum: carried over");
+  assert.equal(totals.nextPayout, "2026-12-28", "the 30th is past the 28th: next month's");
+  assert.deepEqual(byPlan.map((x) => `${x.plan} ${x.sales} ${x.commission}`), ["Starter 1 300", "Pro 2 1600", "Ultimate 1 1800"]);
+  assert.deepEqual(months.map((m) => `${m.month} ${m.commission} ${m.settled ? "payé" : `dû ${m.due}`}`), ["2026-11 2900 dû 2900", "2026-10 800 payé"]);
+});
+
+test("payouts settle the oldest months first, a carried-over month included", () => {
+  const sales = [
+    { occurred_at: "2026-09-10T10:00:00Z", plan_key: "Pro", commission: 1000 }, // under the minimum: carried over
+    { occurred_at: "2026-10-10T10:00:00Z", plan_key: "Ultimate", commission: 2500 },
+    { occurred_at: "2026-10-20T10:00:00Z", plan_key: "Ultimate", commission: 2500 },
+    { occurred_at: "2026-11-05T10:00:00Z", plan_key: "Pro", commission: 1000 },
+  ];
+  const payouts = [{ amount: 6500, paid_at: "2026-11-28T10:00:00Z", period: "2026-11" }]; // paid on the 28th: Sept + Oct (6 000) and 500 of Nov
+  const { totals, months } = salesSummary(sales, payouts, new Date("2026-11-29T12:00:00Z"));
+  assert.deepEqual(months.map((m) => `${m.month} ${m.settled ? "payé" : m.paid > 0 ? `partiel ${m.paid}` : "dû"}`), ["2026-11 partiel 500", "2026-10 payé", "2026-09 payé"]);
+  assert.equal(months.find((m) => m.month === "2026-09").paidAt, "2026-11-28T10:00:00Z");
+  assert.equal(totals.due, 500);
+});
+
+test("the next payout is the 28th of this month, or of the next once it has passed", async () => {
+  const { nextPayoutDate } = await import("../api/_lib/partners.js");
+  assert.equal(nextPayoutDate(new Date("2026-12-05T10:00:00Z")), "2026-12-28");
+  assert.equal(nextPayoutDate(new Date("2026-12-28T10:00:00Z")), "2026-12-28");
+  assert.equal(nextPayoutDate(new Date("2026-12-29T10:00:00Z")), "2027-01-28");
 });
 
 // An in-memory stand-in for the Supabase client: just the calls creditPurchase makes.
@@ -137,7 +162,8 @@ test("the welcome email carries the partner's referral link", async () => {
   assert.equal(referralUrl("SAMIRA10"), "https://www.tcfpasserelle.com/?ref=SAMIRA10");
   const { html } = acceptedEmail({ app: { lang: "fr" }, partner: { name: "Samira", email: "s@x.dz", code: "SAMIRA10", discount_pct: 10 }, message: "Bienvenue." });
   assert.match(html, /\?ref=SAMIRA10/);
-  assert.match(html, /300 DA/); // the earnings per plan
+  assert.match(html, /500 DA/); // the earnings per plan (default grid)
+  assert.match(html, /le 28 de chaque mois/);
   assert.match(html, /rattachée pour toujours/);
 });
 

@@ -6,8 +6,8 @@ import { currentPlanLabel } from "./planLabel.js";
 // Tables: supabase/migrations/20261122_partners.sql and later.
 //
 // The rule (owner's decision, 2026-11-30): a partner earns a FIXED amount in
-// dinars per plan — by default 300 DA per Starter, 800 DA per Pro, 1 800 DA per
-// Ultimate — on EVERY purchase of EVERY account they brought, forever, whatever
+// dinars per plan — set per partner at activation (default grid: 500 DA per
+// Starter, 1 000 DA per Pro, 2 500 DA per Ultimate) — on EVERY purchase of EVERY account they brought, forever, whatever
 // the payment method. An account is tied to one partner (partner_referrals,
 // kind "signup"; first partner wins) by the partner's link, an invitation, or
 // the partner's code at checkout. A partner's own purchases never count.
@@ -24,7 +24,9 @@ export const SPACE_URL = `${SITE}/espace-partenaire`;
 export const referralUrl = (code) => `${SITE}/?ref=${encodeURIComponent(code)}`;
 
 export const PLAN_KEYS = ["Starter", "Pro", "Ultimate"];
-export const DEFAULT_COMMISSIONS = { Starter: 300, Pro: 800, Ultimate: 1800 };
+// The default grid offered at activation (owner, 2026-11-30); each partner gets
+// their own amounts, set by the owner when approving them.
+export const DEFAULT_COMMISSIONS = { Starter: 500, Pro: 1000, Ultimate: 2500 };
 export const COMMISSION_CURRENCY = "DZD";
 
 const round2 = (n) => Math.round(Number(n) * 100) / 100;
@@ -144,40 +146,61 @@ export async function sessionPromoCodes(stripe, session) {
   }
 }
 
+// Payouts (owner's terms, 2026-11-30 — src/constants/partnerTerms.js, section
+// 5): on the 28th of each month, once the balance reaches PAYOUT_MINIMUM;
+// below it, the balance carries over to the next payout date.
+export const PAYOUT_DAY = 28;
+export const PAYOUT_MINIMUM = 5000;
+
+// The next payout date (YYYY-MM-DD): the 28th of this month, or of the next
+// one once this month's has passed.
+export function nextPayoutDate(now = new Date()) {
+  const y = now.getUTCFullYear();
+  const m = now.getUTCMonth();
+  const day = now.getUTCDate();
+  const d = new Date(Date.UTC(y, day > PAYOUT_DAY ? m + 1 : m, PAYOUT_DAY));
+  return d.toISOString().slice(0, 10);
+}
+
 // Totals for the space and the admin, all in dinars: overall (earned, paid,
-// still owed), per plan, and per month — a month is « paid » once payouts for
-// that period cover it. Payouts without a period count in the overall balance
-// only.
-export function salesSummary(sales = [], payouts = []) {
+// still owed), per plan, and per month. Payouts settle the OLDEST months first
+// (a month below the minimum is carried over and paid with a later one), so a
+// month is « paid » once the payouts made so far cover it, and its date is the
+// payout that completed it.
+export function salesSummary(sales = [], payouts = [], now = new Date()) {
   const totals = { sales: 0, commission: 0, paid: 0, due: 0, currency: COMMISSION_CURRENCY };
   const byPlan = Object.fromEntries(PLAN_KEYS.map((k) => [k, { plan: k, sales: 0, commission: 0 }]));
   const months = {};
-  const month = (m) => (months[m] ||= { month: m, sales: 0, commission: 0, paid: 0, paidAt: null });
   for (const s of sales) {
     totals.sales += 1;
     totals.commission = round2(totals.commission + Number(s.commission));
     const key = s.plan_key || planKey(s.plan);
     if (key) { byPlan[key].sales += 1; byPlan[key].commission = round2(byPlan[key].commission + Number(s.commission)); }
-    const r = month(String(s.occurred_at).slice(0, 7));
+    const m = String(s.occurred_at).slice(0, 7);
+    const r = (months[m] ||= { month: m, sales: 0, commission: 0 });
     r.sales += 1;
     r.commission = round2(r.commission + Number(s.commission));
   }
-  for (const p of payouts) {
-    totals.paid = round2(totals.paid + Number(p.amount));
-    if (p.period) {
-      const r = month(p.period);
-      r.paid = round2(r.paid + Number(p.amount));
-      if (!r.paidAt || p.paid_at > r.paidAt) r.paidAt = p.paid_at;
-    }
-  }
-  totals.due = round2(totals.commission - totals.paid);
-  return {
-    totals,
-    byPlan: Object.values(byPlan),
-    months: Object.values(months)
-      .map((r) => ({ ...r, due: round2(Math.max(0, r.commission - r.paid)), settled: r.commission > 0 && r.paid >= r.commission }))
-      .sort((a, b) => b.month.localeCompare(a.month)),
-  };
+  const paidIn = [...payouts].sort((a, b) => String(a.paid_at).localeCompare(String(b.paid_at)));
+  for (const p of paidIn) totals.paid = round2(totals.paid + Number(p.amount));
+  totals.due = round2(Math.max(0, totals.commission - totals.paid));
+  totals.payable = totals.due >= PAYOUT_MINIMUM;
+  totals.minimum = PAYOUT_MINIMUM;
+  totals.nextPayout = nextPayoutDate(now);
+
+  // Oldest month first: walk the payouts' running total against each month's
+  // running total of commission.
+  let owedSoFar = 0;
+  let p = 0;
+  let paidSoFar = 0;
+  const list = Object.values(months).sort((a, b) => a.month.localeCompare(b.month)).map((r) => {
+    owedSoFar = round2(owedSoFar + r.commission);
+    while (paidSoFar < owedSoFar && p < paidIn.length) paidSoFar = round2(paidSoFar + Number(paidIn[p++].amount));
+    const settled = r.commission > 0 && paidSoFar >= owedSoFar;
+    const covered = round2(Math.max(0, Math.min(r.commission, paidSoFar - (owedSoFar - r.commission))));
+    return { ...r, paid: covered, due: round2(r.commission - covered), settled, paidAt: settled ? paidIn[p - 1]?.paid_at || null : null };
+  });
+  return { totals, byPlan: Object.values(byPlan), months: list.reverse() };
 }
 
 /* --------------------------------- emails --------------------------------- */
@@ -192,7 +215,7 @@ const TEXT = {
     acceptedSubject: "Bienvenue parmi les partenaires de TCF Passerelle",
     yourLink: "Votre lien de parrainage, à partager avec vos élèves, vos amis ou votre audience :",
     linkHow: (pct) => `Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours${pct ? `, et obtient **${pct} % de réduction** (code **` : ""}`,
-    earn: (c) => `Vous gagnez **${c.Starter} DA** par forfait Starter, **${c.Pro} DA** par Pro et **${c.Ultimate} DA** par Ultimate, sur chaque achat de ces personnes, à vie. Vos gains sont versés chaque mois.`,
+    earn: (c) => `Vous gagnez **${c.Starter} DA** par forfait Starter, **${c.Pro} DA** par Pro et **${c.Ultimate} DA** par Ultimate, sur chaque achat de ces personnes, à vie. Vos gains sont versés le 28 de chaque mois, dès que votre solde atteint 5 000 DA.`,
     spaceHow: (email) => `Votre espace partenaire vous attend. Connectez-vous (ou créez votre compte) avec cette adresse : **${email}**, puis ouvrez votre espace.`,
     spaceButton: "Ouvrir mon espace partenaire",
     declinedSubject: "Votre demande de partenariat",
@@ -206,7 +229,7 @@ const TEXT = {
     acceptedSubject: "Welcome to the TCF Passerelle partner programme",
     yourLink: "Your referral link, to share with your students, friends or audience:",
     linkHow: (pct) => `Everyone who creates their account through this link is tied to you for good${pct ? `, and gets **${pct}% off** (code **` : ""}`,
-    earn: (c) => `You earn **${c.Starter} DA** per Starter pass, **${c.Pro} DA** per Pro and **${c.Ultimate} DA** per Ultimate, on every purchase these people make, for life. Your earnings are paid monthly.`,
+    earn: (c) => `You earn **${c.Starter} DA** per Starter pass, **${c.Pro} DA** per Pro and **${c.Ultimate} DA** per Ultimate, on every purchase these people make, for life. Your earnings are paid on the 28th of each month, once your balance reaches 5,000 DA.`,
     spaceHow: (email) => `Your partner space is ready. Log in (or create your account) with this address: **${email}**, then open your space.`,
     spaceButton: "Open my partner space",
     declinedSubject: "Your partnership application",

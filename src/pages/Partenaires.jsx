@@ -4,6 +4,8 @@ import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn } from "@/components/common";
 import { COUNTRIES } from "@/constants/exam";
 import { submitPartnerApplication } from "@/services/partnerService";
+import { PARTNER_TERMS_VERSION } from "@/constants/partnerTerms";
+import { pathForRoute } from "@/constants/seo";
 
 // « Devenir partenaire » — the one door for language schools, French teachers,
 // content creators and any other partnership. Each application lands in
@@ -108,9 +110,9 @@ export function Partenaires() {
     if (withCode && !/^[A-Z0-9]{4,15}$/.test(form.desiredCode.trim().toUpperCase())) {
       return setError(t("Choisissez un code de 4 à 15 lettres ou chiffres, sans espace (par exemple SAMIRA10)."));
     }
-    if (!consent) return setError(t("Cochez la case pour que nous puissions vous recontacter."));
+    if (!consent) return setError(t("Lisez et acceptez les conditions du programme partenaire pour envoyer votre demande."));
     setBusy(true);
-    const r = await submitPartnerApplication({ ...form, kind, lang });
+    const r = await submitPartnerApplication({ ...form, kind, lang, termsAccepted: true, termsVersion: PARTNER_TERMS_VERSION });
     setBusy(false);
     if (!r.ok) return setError(r.error ? t(r.error) : t("L'envoi a échoué. Réessayez dans un instant."));
     setSent(true);
@@ -243,9 +245,15 @@ export function Partenaires() {
               {/* Honeypot: hidden from people, filled by bots (dropped by the server). */}
               <input value={form.website} onChange={set("website")} tabIndex={-1} autoComplete="off" aria-hidden="true" className="hidden" name="website" />
 
+              {/* The conditions open in a new tab, so reading them never loses
+                  what was typed here. Their version is stored with the application. */}
               <label className={`flex items-start gap-2.5 text-sm ${c.sub}`}>
                 <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); setError(""); }} className="mt-1 accent-blue-600" />
-                <span>{t("J'accepte que l'équipe TCF Passerelle me recontacte au sujet de ce partenariat.")}</span>
+                <span>
+                  {t("J'ai lu et j'accepte les")}{" "}
+                  <a href={pathForRoute("partner-program")} target="_blank" rel="noopener noreferrer" className="font-semibold text-blue-600 hover:underline">{t("conditions du programme partenaire")}</a>
+                  {t(", et j'accepte que l'équipe TCF Passerelle me recontacte au sujet de ce partenariat.")}
+                </span>
               </label>
 
               {error && <p className="text-sm text-rose-600 flex items-start gap-2"><XCircle size={15} className="shrink-0 mt-0.5" />{error}</p>}
@@ -272,6 +280,9 @@ export function Partenaires() {
             ))}
           </ol>
           <p className={`mt-6 text-sm ${c.sub}`}>{t(current.title)} : {t("chaque partenariat est construit sur mesure.")}</p>
+          <a href={pathForRoute("partner-program")} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-blue-600 hover:underline">
+            {t("Comment ça marche et conditions")} <ArrowRight size={14} />
+          </a>
         </Card>
       </div>
 
