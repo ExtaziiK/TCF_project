@@ -106,18 +106,14 @@ export const ROUTE_META = {
     description:
       "Une question sur le TCF Canada ou sur votre abonnement Passerelle ? Écrivez-nous, l'équipe répond rapidement.",
   },
-  // Not launched yet (owner, 2026-11-30): reachable by link, linked only for
-  // staff (Footer.jsx), kept out of the index and the sitemap. Remove both
-  // noindex lines, and staffOnly in the footer, to launch.
+  // Public since 2026-12-01 (owner), after a staff-only soft launch.
   partenaires: {
-    noindex: true,
     path: "/partenaires",
     title: "Devenir partenaire",
     description:
       "Écoles de langues, centres de formation et créateurs de contenu : devenez partenaire de TCF Passerelle et préparez vos élèves ou votre audience au TCF Canada.",
   },
   "partner-program": {
-    noindex: true, // see partenaires above
     path: "/programme-partenaire",
     title: "Programme partenaire : comment ça marche et conditions",
     description:
