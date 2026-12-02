@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Star, Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2,
   UserPlus, Send, RotateCcw, XCircle, LayoutDashboard, Share2, MessageCircle, Mail, QrCode, Download, Lightbulb,
-  Target, Gift, Eye, ListChecks, Sparkles, Facebook, Instagram, ChevronRight,
+  Target, Gift, Eye, ListChecks, Sparkles, Facebook, Instagram, ChevronRight, X,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn, Pill } from "@/components/common";
@@ -86,6 +86,7 @@ export function EspacePartenaire() {
   const [copied, setCopied] = useState(null);
   const [tab, setTabState] = useState(() => readStore(TAB_KEY, "home"));
   const [steps, setSteps] = useState(() => readStore(STEPS_KEY, {}));
+  const [igOpen, setIgOpen] = useState(false);
 
   useEffect(() => {
     let on = true;
@@ -108,14 +109,10 @@ export function EspacePartenaire() {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 1800); } catch { notify(text); }
     markStep("copied");
   };
-  // Instagram has no share link: copy the ready post, then open Instagram so the
-  // partner pastes it into a story, a post or their bio.
-  const shareInstagram = async () => {
-    try { await navigator.clipboard.writeText(msgs[2].text); } catch { /* shown in the toast below */ }
-    notify(t("Message copié : collez-le dans votre story, votre publication ou votre bio Instagram."));
-    markStep("shared");
-    window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
-  };
+  // Instagram takes nothing from a website (no share link, no pre-filled text):
+  // a small guide says where the link goes (story sticker, caption, bio), with
+  // a copy button for each, then opens Instagram.
+  const shareInstagram = () => setIgOpen(true);
 
   if (space === null) {
     return (
@@ -301,7 +298,73 @@ export function EspacePartenaire() {
           {(p.kind === "school" || p.kind === "teacher") && <ClassesSoon />}
         </div>
       )}
+      {igOpen && <InstagramSheet refUrl={refUrl} text={msgs[2].text} onShare={() => markStep("shared")} onClose={() => setIgOpen(false)} />}
     </PageShell>
+  );
+}
+
+// ─── Instagram ──────────────────────────────────────────────────────────────
+function InstagramSheet({ refUrl, text, onShare, onClose }) {
+  const { c, t } = useApp();
+  const [done, setDone] = useState(null);
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  const copyIt = async (value, key) => {
+    try { await navigator.clipboard.writeText(value); setDone(key); setTimeout(() => setDone(null), 1800); } catch { /* the text stays visible below */ }
+    onShare();
+  };
+  // On a phone the system share sheet lists Instagram (private messages).
+  const canNative = typeof navigator !== "undefined" && typeof navigator.share === "function" && !!window.matchMedia?.("(pointer: coarse)").matches;
+  const native = async () => { try { await navigator.share({ text, url: refUrl }); onShare(); } catch { /* dismissed */ } };
+  const ways = [
+    ["Dans une story", "Copiez votre lien, créez une story, touchez l'icône des stickers puis « Lien » et collez-le.", "Copier le lien", refUrl, "link"],
+    ["Dans une publication ou un reel", "Copiez le texte ci-dessous et collez-le en légende. Ajoutez votre lien dans votre bio : les liens ne sont pas cliquables dans les légendes.", "Copier le texte", text, "text"],
+    ["Dans votre bio", "Modifier le profil → Liens → Ajouter un lien externe, puis collez votre lien. Il reste visible en permanence.", "Copier le lien", refUrl, "bio"],
+  ];
+  const btn = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border ${c.border} ${c.hoverSoft} text-xs font-semibold ${c.text}`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-10 sm:pt-16 overflow-y-auto" role="dialog" aria-modal="true" aria-label={t("Partager sur Instagram")}>
+      <div className="absolute inset-0 bg-slate-950/60" onClick={onClose} />
+      <Card className="relative w-full max-w-lg p-6 md:p-7 max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-3 mb-1">
+          <h3 className={`font-display font-bold text-lg flex items-center gap-2 ${c.text}`}>
+            <span className="grid place-items-center w-8 h-8 rounded-xl bg-gradient-to-br from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white"><Instagram size={16} /></span>
+            {t("Partager sur Instagram")}
+          </h3>
+          <button type="button" onClick={onClose} aria-label={t("Fermer")} className={`p-2 rounded-full ${c.hoverSoft} ${c.faint}`}><X size={17} /></button>
+        </div>
+        <p className={`text-sm ${c.sub}`}>{t("Instagram ne permet pas aux sites de publier à votre place : copiez ce qu'il faut, puis collez-le dans l'appli.")}</p>
+        <ol className="mt-5 space-y-4">
+          {ways.map(([title, desc, label, value, key], i) => (
+            <li key={key} className="flex gap-3">
+              <span className="shrink-0 grid place-items-center w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-bold">{i + 1}</span>
+              <div className="min-w-0">
+                <p className={`text-sm font-semibold ${c.text}`}>{t(title)}</p>
+                <p className={`mt-0.5 text-xs leading-relaxed ${c.sub}`}>{t(desc)}</p>
+                <button type="button" onClick={() => copyIt(value, key)} className={`mt-2 ${btn}`}>
+                  {done === key ? <Check size={13} className="text-emerald-600" /> : <Copy size={13} />} {t(done === key ? "Copié !" : label)}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+        <p className={`mt-5 p-3 rounded-xl border ${c.border} text-xs whitespace-pre-wrap leading-relaxed ${c.sub}`}>{text}</p>
+        <div className="mt-5 flex flex-wrap gap-2">
+          <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" onClick={onShare}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white text-sm font-bold hover:brightness-110">
+            <Instagram size={16} /> {t("Ouvrir Instagram")}
+          </a>
+          {canNative && (
+            <button type="button" onClick={native} className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-full border ${c.border} ${c.hoverSoft} text-sm font-semibold ${c.text}`}>
+              <Send size={15} /> {t("Envoyer en message privé")}
+            </button>
+          )}
+        </div>
+      </Card>
+    </div>
   );
 }
 
@@ -577,7 +640,7 @@ function ShareTab({ p, refUrl, msgs, onShare, onInstagram, copy, copied }) {
                 : <button key={name} type="button" onClick={onInstagram} className={cls}><Icon size={16} /> {name}</button>;
             })}
           </div>
-          <p className={`mt-2 text-xs ${c.faint}`}>{t("Instagram : le message est copié, il ne reste qu'à le coller dans une story, une publication ou votre bio.")}</p>
+          <p className={`mt-2 text-xs ${c.faint}`}>{t("Instagram : un petit guide vous montre où coller votre lien (story, publication, bio).")}</p>
           {canNative && (
             <button type="button" onClick={native} className={`mt-2 w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border ${c.border} ${c.hoverSoft} text-sm font-semibold ${c.text}`}>
               <Share2 size={16} /> {t("Autres applications (TikTok, SMS…)")}
