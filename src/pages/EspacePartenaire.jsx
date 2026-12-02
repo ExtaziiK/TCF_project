@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Star, Copy, Check, Ticket, Wallet, TrendingUp, Users, CalendarDays, Handshake, ArrowRight, PauseCircle, School, Link2,
   UserPlus, Send, RotateCcw, XCircle, LayoutDashboard, Share2, MessageCircle, Mail, QrCode, Download, Lightbulb,
-  Target, Gift, Eye, ListChecks, Sparkles, Facebook, ChevronRight,
+  Target, Gift, Eye, ListChecks, Sparkles, Facebook, Instagram, ChevronRight,
 } from "lucide-react";
 import { useApp } from "@/context/AppContext";
 import { PageShell, Card, Btn, Pill } from "@/components/common";
@@ -108,6 +108,14 @@ export function EspacePartenaire() {
     try { await navigator.clipboard.writeText(text); setCopied(key); setTimeout(() => setCopied(null), 1800); } catch { notify(text); }
     markStep("copied");
   };
+  // Instagram has no share link: copy the ready post, then open Instagram so the
+  // partner pastes it into a story, a post or their bio.
+  const shareInstagram = async () => {
+    try { await navigator.clipboard.writeText(msgs[2].text); } catch { /* shown in the toast below */ }
+    notify(t("Message copié : collez-le dans votre story, votre publication ou votre bio Instagram."));
+    markStep("shared");
+    window.open("https://www.instagram.com/", "_blank", "noopener,noreferrer");
+  };
 
   if (space === null) {
     return (
@@ -189,7 +197,7 @@ export function EspacePartenaire() {
   const signups = referrals?.signups ?? 0;
   const minimum = totals.minimum || 5000;
   const msgs = messages(refUrl, p.discountPct);
-  const shareProps = { refUrl, msgs, onShare: () => markStep("shared"), copy, copied };
+  const shareProps = { refUrl, msgs, onShare: () => markStep("shared"), onInstagram: shareInstagram, copy, copied };
 
   const TABS = [
     { id: "home", label: "Accueil", Icon: LayoutDashboard },
@@ -223,6 +231,14 @@ export function EspacePartenaire() {
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#25D366] text-white text-sm font-bold shadow hover:brightness-105 transition">
                 <MessageCircle size={16} /> {t("Partager sur WhatsApp")}
               </a>
+              <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(refUrl)}`} target="_blank" rel="noopener noreferrer" onClick={() => markStep("shared")}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-[#1877F2] text-white text-sm font-bold shadow hover:brightness-110 transition">
+                <Facebook size={16} /> Facebook
+              </a>
+              <button type="button" onClick={shareInstagram}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white text-sm font-bold shadow hover:brightness-110 transition">
+                <Instagram size={16} /> Instagram
+              </button>
               <button type="button" onClick={() => copy(refUrl, "hero")}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition">
                 {copied === "hero" ? <Check size={16} /> : <Copy size={16} />} {t(copied === "hero" ? "Lien copié !" : "Copier mon lien")}
@@ -524,7 +540,7 @@ function TipCard() {
 }
 
 // ─── Partager ───────────────────────────────────────────────────────────────
-function ShareTab({ p, refUrl, msgs, onShare, copy, copied }) {
+function ShareTab({ p, refUrl, msgs, onShare, onInstagram, copy, copied }) {
   const { c, t } = useApp();
   const enc = encodeURIComponent;
   const short = msgs[0].text;
@@ -532,6 +548,7 @@ function ShareTab({ p, refUrl, msgs, onShare, copy, copied }) {
     ["WhatsApp", `https://wa.me/?text=${enc(short)}`, "bg-[#25D366]", MessageCircle],
     ["Telegram", `https://t.me/share/url?url=${enc(refUrl)}&text=${enc(short.replace(`\n👉 ${refUrl}`, ""))}`, "bg-[#229ED9]", Send],
     ["Facebook", `https://www.facebook.com/sharer/sharer.php?u=${enc(refUrl)}`, "bg-[#1877F2]", Facebook],
+    ["Instagram", null, "bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF]", Instagram],
     ["Email", `mailto:?subject=${enc(msgs[3].subject)}&body=${enc(msgs[3].text)}`, "bg-slate-600", Mail],
   ];
   const canNative = typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -549,17 +566,18 @@ function ShareTab({ p, refUrl, msgs, onShare, copy, copied }) {
             <Btn small icon={copied === "ref" ? Check : Copy} onClick={() => copy(refUrl, "ref")}>{t(copied === "ref" ? "Copié !" : "Copier")}</Btn>
           </div>
           <p className={`mt-2 text-xs ${c.faint}`}>{t("Chaque personne qui crée son compte par ce lien vous est rattachée pour toujours, et chacun de ses achats vous rapporte. Le lien est mémorisé 60 jours sur son appareil.")}</p>
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {channels.map(([name, href, bg, Icon]) => (
-              <a key={name} href={href} target="_blank" rel="noopener noreferrer" onClick={onShare}
-                className={`inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl ${bg} text-white text-sm font-semibold hover:brightness-110 transition`}>
-                <Icon size={16} /> {name}
-              </a>
-            ))}
+          <div className="mt-4 grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {channels.map(([name, href, bg, Icon]) => {
+              const cls = `inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl ${bg} text-white text-sm font-semibold hover:brightness-110 transition`;
+              return href
+                ? <a key={name} href={href} target="_blank" rel="noopener noreferrer" onClick={onShare} className={cls}><Icon size={16} /> {name}</a>
+                : <button key={name} type="button" onClick={onInstagram} className={cls}><Icon size={16} /> {name}</button>;
+            })}
           </div>
+          <p className={`mt-2 text-xs ${c.faint}`}>{t("Instagram : le message est copié, il ne reste qu'à le coller dans une story, une publication ou votre bio.")}</p>
           {canNative && (
             <button type="button" onClick={native} className={`mt-2 w-full inline-flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border ${c.border} ${c.hoverSoft} text-sm font-semibold ${c.text}`}>
-              <Share2 size={16} /> {t("Autres applications (Instagram, TikTok, SMS…)")}
+              <Share2 size={16} /> {t("Autres applications (TikTok, SMS…)")}
             </button>
           )}
           {p.discountPct ? (
