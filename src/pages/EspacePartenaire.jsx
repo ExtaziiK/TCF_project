@@ -239,6 +239,9 @@ export function EspacePartenaire() {
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-gradient-to-r from-[#F58529] via-[#DD2A7B] to-[#8134AF] text-white text-sm font-bold shadow hover:brightness-110 transition">
                 <Instagram size={16} /> Instagram
               </button>
+            </div>
+            {/* « Copier mon lien » on its own line, centred under the share buttons (owner, 2026-12-02). */}
+            <div className="mt-2 flex justify-center">
               <button type="button" onClick={() => copy(refUrl, "hero")}
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition">
                 {copied === "hero" ? <Check size={16} /> : <Copy size={16} />} {t(copied === "hero" ? "Lien copié !" : "Copier mon lien")}
