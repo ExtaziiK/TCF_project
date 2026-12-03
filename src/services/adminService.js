@@ -382,6 +382,11 @@ export function updatePartner(payload) {
   return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "update", ...payload }) });
 }
 
+// « Donner un code »: { partnerId, kind: "creator" | "teacher", code, discountPct? }
+export function setPartnerCode(payload) {
+  return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "set-code", ...payload }) });
+}
+
 // « Créer un partenaire »: { kind, name, email, phone?, organisation?, code?, discountPct?, commissions?, seats?, accessUntil?, message, sendEmail }
 export function createPartner(payload) {
   return adminFetch("/api/admin/partners", { method: "POST", body: JSON.stringify({ action: "create", ...payload }) });

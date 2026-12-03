@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { requireAdmin } from "../auth.js";
 import { HttpError } from "../groq.js";
 import { audit, listAllUsers } from "./users.js";
-import { createStripePromo } from "./promo.js";
+import { createStripePromo, stripePromoExists } from "./promo.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { acceptedEmail, declinedEmail, payoutEmail, salesSummary, DEFAULT_COMMISSIONS, DEFAULT_ABOVE, DEFAULT_THRESHOLD, PLAN_KEYS, pointsForPlan, commissionForPlan, commissionGrid, salesInMonth, planKey, buyerLabel, attachBuyer, COMMISSION_CURRENCY, pointLevelState, pointsForNewSale, partnerSalesHistory } from "../partners.js";
 
@@ -316,6 +316,40 @@ async function payout(req, res, actor) {
   return res.status(200).json({ ok: true, emailed });
 }
 
+// « Donner un code »: a partner activated without one (an « Autre » or a
+// school) becomes a creator or a teacher, with a referral link and — when a
+// discount is given — a Stripe promotion code. The code must be free among
+// partners, applications AND Stripe: a partner code equal to an existing
+// promotion code (TCF50…) would tie every buyer using it to this partner.
+async function setCode(req, res, actor) {
+  const b = req.body || {};
+  const { data: partner } = await admin.from("partners").select("*").eq("id", String(b.partnerId || "")).maybeSingle();
+  if (!partner) throw new HttpError(404, "Partenaire introuvable.");
+  if (partner.code) throw new HttpError(409, "Ce partenaire a déjà un code.");
+  const kind = CODE_KINDS.includes(b.kind) ? b.kind : null;
+  if (!kind) throw new HttpError(400, "Choisissez Créateur de contenu ou Professeur.");
+  const code = String(b.code || "").trim().toUpperCase();
+  if (!PARTNER_CODE_RE.test(code)) throw new HttpError(400, "Code : 4 à 15 lettres ou chiffres, sans espace (il forme le lien ?ref=CODE).");
+  const discountPct = pctOrNull(b.discountPct, { min: 1 });
+  const [{ data: takenP }, { data: takenA }] = await Promise.all([
+    admin.from("partners").select("id").eq("code", code).maybeSingle(),
+    admin.from("partner_applications").select("id").eq("desired_code", code).neq("status", "declined").neq("id", partner.application_id || "00000000-0000-0000-0000-000000000000").limit(1),
+  ]);
+  if (takenP || takenA?.length) throw new HttpError(409, "Ce code est déjà pris par un autre partenaire.");
+  if (await stripePromoExists(code)) throw new HttpError(409, "Ce code existe déjà dans Stripe (code promo) : choisissez-en un autre.");
+  if (discountPct) {
+    await createStripePromo({ code, pct: discountPct });
+    await audit(actor, "create-promo", code, { percent_off: discountPct, partner: partner.id });
+  }
+  const { error } = await admin.from("partners").update({ kind, code, discount_pct: discountPct }).eq("id", partner.id).is("code", null);
+  if (error) throw new HttpError(502, error.message);
+  if (partner.application_id) {
+    await admin.from("partner_applications").update({ kind, desired_code: code, ...(discountPct ? { code_created_at: new Date().toISOString() } : {}) }).eq("id", partner.application_id);
+  }
+  await audit(actor, "partner-set-code", partner.email, { partner: partner.id, from: partner.kind, kind, code, discount_pct: discountPct });
+  return res.status(200).json({ ok: true });
+}
+
 async function update(req, res, actor) {
   const b = req.body || {};
   const patch = {};
@@ -343,6 +377,7 @@ export default async function handler(req, res) {
       if (action === "decline") return await decline(req, res, actor);
       if (action === "payout") return await payout(req, res, actor);
       if (action === "update") return await update(req, res, actor);
+      if (action === "set-code") return await setCode(req, res, actor);
       if (action === "create") return await create(req, res, actor);
       if (action === "add-sale") return await addSale(req, res, actor);
       if (action === "delete-sale") return await deleteSale(req, res, actor);

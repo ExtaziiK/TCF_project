@@ -79,6 +79,12 @@ const toRow = (pc) => {
 // The Stripe side of a new code: a coupon, then the promotion code customers
 // type. Inputs already validated by the caller. Shared with partner activation
 // (./partners.js), which creates a partner's percentage code the same way.
+// Does a Stripe promotion code with this exact text exist (active or not)?
+export async function stripePromoExists(code) {
+  const { data } = await stripe().promotionCodes.list({ code, limit: 1 });
+  return data.length > 0;
+}
+
 export async function createStripePromo({ code, pct = 0, amt = 0, duration = "once", months = 0, maxRedemptions, expiresAt }) {
   const coupon = await stripe().coupons.create({
     name: code,

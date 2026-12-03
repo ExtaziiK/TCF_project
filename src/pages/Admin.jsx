@@ -31,7 +31,7 @@ import {
   listPromoCodes, createPromoCode, togglePromoCode, deletePromoCode,
   listGiftLinks, createGiftLink, toggleGiftLink, deleteGiftLink,
   listPassPrices, setPassPrice,
-  listPartners, activatePartner, declinePartner, recordPartnerPayout, updatePartner, createPartner, addPartnerSale, deletePartnerSale,
+  listPartners, activatePartner, declinePartner, recordPartnerPayout, updatePartner, createPartner, addPartnerSale, deletePartnerSale, setPartnerCode,
 } from "@/services/adminService";
 import { getLaunchDiscount, setLaunchDiscount, getHomeTestimonials, setHomeTestimonials, getWelcomeOffer, setWelcomeOffer, getSiteTheme, setSiteTheme } from "@/services/settingsService";
 import { SITE_THEMES } from "@/constants/siteThemes";
@@ -3104,6 +3104,7 @@ function ActivePartners() {
   const [creating, setCreating] = useState(false); // « Créer un partenaire » panel
   const [sale, setSale] = useState(null); // « Ajouter une vente »: { id, plan, source, buyerEmail, buyerName, amount, date, note }
   const [exportMonth, setExportMonth] = useState("all");
+  const [giveCode, setGiveCode] = useState(null); // « Donner un code »: { id, kind, code, discountPct }
 
   const load = () => listPartners().then((r) => {
     if (r.ok) { setPartners(r.data.partners); setError(null); }
@@ -3133,6 +3134,13 @@ function ActivePartners() {
     if (!window.confirm("Supprimer cette vente ajoutée à la main ?")) return;
     const r = await deletePartnerSale(id);
     notify(r.ok ? "Vente supprimée." : r.error || "Suppression refusée.");
+    load();
+  };
+  const saveCode = async () => {
+    const r = await setPartnerCode({ partnerId: giveCode.id, kind: giveCode.kind, code: giveCode.code, discountPct: giveCode.discountPct === "" ? null : Number(giveCode.discountPct) });
+    if (!r.ok) return notify(r.error || "Code refusé.");
+    notify("Code activé : le partenaire a maintenant son lien et ses gains.");
+    setGiveCode(null);
     load();
   };
   const patch = async (partnerId, body, msg) => {
@@ -3342,7 +3350,28 @@ function ActivePartners() {
                   </div>
                 )}
 
+                {giveCode?.id === p.id && (
+                  <div className={`mt-3 p-3 rounded-xl border ${c.border} flex flex-wrap items-end gap-2`}>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Nouveau type</span>
+                      <select value={giveCode.kind} onChange={(e) => setGiveCode({ ...giveCode, kind: e.target.value })} className={inp}>
+                        <option value="creator">Créateur de contenu</option>
+                        <option value="teacher">Professeur de français</option>
+                      </select>
+                    </label>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Code (lien ?ref=)</span>
+                      <input value={giveCode.code} onChange={(e) => setGiveCode({ ...giveCode, code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15) })} placeholder="ex. YASMINE10" className={`${inp} w-36 font-mono2`} />
+                    </label>
+                    <label className="text-xs"><span className={`block mb-1 font-semibold ${c.sub}`}>Réduction élèves (%)</span>
+                      <input type="number" min={1} max={100} value={giveCode.discountPct} onChange={(e) => setGiveCode({ ...giveCode, discountPct: e.target.value })} placeholder="aucune" className={`${inp} w-24`} />
+                    </label>
+                    <Btn small icon={Save} disabled={!/^[A-Z0-9]{4,15}$/.test(giveCode.code)} onClick={saveCode}>Activer le code</Btn>
+                    <Btn small variant="ghost" onClick={() => setGiveCode(null)}>Annuler</Btn>
+                    <p className={`w-full text-xs ${c.faint}`}>Le partenaire garde son compte ; il obtient son lien de parrainage, ses gains (grille par défaut, modifiable ensuite) et ses points. Avec une réduction, le code est aussi créé dans Stripe.</p>
+                  </div>
+                )}
+
                 <div className="mt-3 flex items-center gap-1.5 flex-wrap">
+                  {!p.code && giveCode?.id !== p.id && <button onClick={() => setGiveCode({ id: p.id, kind: p.kind === "teacher" ? "teacher" : "creator", code: "", discountPct: "" })} className={chip}><Plus size={12} /> Donner un code (créateur / professeur)</button>}
                   {p.code && <button onClick={() => setOpen(open === p.id ? null : p.id)} className={chip}><Eye size={12} /> {open === p.id ? "Masquer les ventes" : "Voir les ventes"}</button>}
                   {p.code && (
                     <button onClick={() => {
