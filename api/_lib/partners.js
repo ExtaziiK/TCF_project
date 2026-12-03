@@ -191,6 +191,18 @@ export function buyerLabel(user) {
   return `${first.charAt(0).toUpperCase()}${first.slice(1)}${initial}`.slice(0, 60);
 }
 
+// Who a partner may still claim: an account created in the last
+// SIGNUP_WINDOW_DAYS, or one that has NEVER PAID — so a partner cannot take
+// the renewals of customers who were already ours, whether by sharing their
+// link (api/_lib/public/partner.js) or their code at checkout (creditPurchase).
+export const SIGNUP_WINDOW_DAYS = 7;
+export const isRecentAccount = (createdAt, now = Date.now()) =>
+  !!createdAt && now - Date.parse(createdAt) <= SIGNUP_WINDOW_DAYS * 24 * 3600 * 1000;
+// Never paid: no plan was ever written on the account (a pass, granted or
+// bought, always leaves plan_label or premium_until behind).
+export const hasNeverPaid = (appMeta = {}) => appMeta.plan !== "Premium" && !appMeta.plan_label && !appMeta.premium_until;
+export const claimable = (user, appMetaBefore) => isRecentAccount(user?.created_at) || hasNeverPaid(appMetaBefore || {});
+
 // A partner ties an account to themselves, if it has no partner yet. Returns
 // true when the account is (now) theirs. Never throws.
 export async function attachBuyer(admin, partner, userId, source) {
@@ -208,16 +220,25 @@ export async function attachBuyer(admin, partner, userId, source) {
 }
 
 // Credits one purchase to the buyer's partner. `codes`: promo codes used at
-// checkout — a partner's code ties a buyer who had no partner yet. Returns the
-// inserted sale, or null (no partner, own purchase, paused partner, plan
-// without commission, already recorded, or any failure).
-export async function creditPurchase(admin, { buyerUserId, codes = [], source, externalId, amount, currency, plan, occurredAt }) {
+// checkout — a partner's code ties a buyer who had no partner yet, if that
+// buyer is still claimable (new, or never paid BEFORE this purchase:
+// `appMetaBefore` is the account's app_metadata before the pass was written).
+// Returns the inserted sale, or null (nothing paid, no partner, own purchase,
+// paused partner, plan without commission, already recorded, or any failure).
+export async function creditPurchase(admin, { buyerUserId, codes = [], source, externalId, amount, currency, plan, occurredAt, appMetaBefore = null }) {
   try {
     if (!buyerUserId || !externalId) return null;
+    // A purchase that brought in no money (a 100 %-off code, a free grant)
+    // earns nothing: otherwise a free code would pay the partner.
+    if (!(Number(amount) > 0)) return null;
     const cols = "id, user_id, status, commissions";
     let partner = null;
     const { data: ref } = await admin.from("partner_referrals").select("partner_id").eq("kind", "signup").eq("user_id", buyerUserId).maybeSingle();
     if (ref) ({ data: partner } = await admin.from("partners").select(cols).eq("id", ref.partner_id).maybeSingle());
+    if (!partner && codes.length) {
+      const { data: who } = await admin.auth.admin.getUserById(buyerUserId).catch(() => ({ data: null }));
+      if (!claimable(who?.user, appMetaBefore || who?.user?.app_metadata)) codes = [];
+    }
     if (!partner) {
       for (const raw of codes) {
         const code = String(raw || "").trim().toUpperCase();
@@ -267,6 +288,25 @@ export async function creditPurchase(admin, { buyerUserId, codes = [], source, e
   } catch (err) {
     console.warn("partner sale:", err.message);
     return null;
+  }
+}
+
+// A refunded or disputed payment earns nothing: its sale is kept (the partner
+// sees why their balance moved) with no commission and no points. A balance
+// already paid out is then recovered from the next earnings (salesSummary:
+// due = earned − paid, never below zero). Never throws.
+export async function reverseSale(admin, externalId, why = "remboursé") {
+  try {
+    const { data: sale } = await admin.from("partner_sales").select("id, buyer_label, commission").eq("external_id", String(externalId)).maybeSingle();
+    if (!sale || (Number(sale.commission) === 0 && /· (remboursé|contesté)$/.test(sale.buyer_label || ""))) return false;
+    const label = `${(sale.buyer_label || "Un inscrit").replace(/ · (remboursé|contesté)$/, "")} · ${why}`.slice(0, 60);
+    let { error } = await admin.from("partner_sales").update({ commission: 0, points: 0, buyer_label: label }).eq("id", sale.id);
+    if (error && /points/.test(error.message || "")) ({ error } = await admin.from("partner_sales").update({ commission: 0, buyer_label: label }).eq("id", sale.id));
+    if (error) { console.warn("partner reverse:", error.message); return false; }
+    return true;
+  } catch (err) {
+    console.warn("partner reverse:", err.message);
+    return false;
   }
 }
 

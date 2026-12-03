@@ -4,6 +4,12 @@ import { HttpError } from "../groq.js";
 import { patchMetadata, audit, PLAN_LABELS } from "./users.js";
 import { sendDzActivated } from "../planEmails.js";
 import { creditPurchase } from "../partners.js";
+import { PASSES } from "../passes.js";
+
+// Days of access per plan, from the server's own table. The request's
+// plan_days is written by the buyer's browser, so it is never trusted: an
+// edited request asked for years of access, or none (= no expiry) at all.
+const PASS_DAYS = Object.fromEntries(Object.values(PASSES).map((p) => [p.label, p.days]));
 
 // The DZD payment-request queue, for the moderator role (and admins, whose
 // "Demandes" tab approves through here too, so there is one approval path).
@@ -102,9 +108,12 @@ async function approve(req, res, actor) {
   // Grant FIRST, then mark the row approved. The buyer's browser
   // (useDzActivation) remints its token once, on seeing the row approved — if
   // it saw that before the plan was written it would remint into "Basic".
-  const days = Number(row.plan_days) > 0 ? Number(row.plan_days) : 0;
-  const premiumUntil = days ? new Date(Date.now() + days * 24 * 3600 * 1000).toISOString() : null;
   const label = PLAN_LABELS.includes(row.plan) ? row.plan : null;
+  const days = PASS_DAYS[label];
+  if (!days) throw new HttpError(400, "Forfait inconnu sur cette demande : rien n'a été activé.");
+  const premiumUntil = new Date(Date.now() + days * 24 * 3600 * 1000).toISOString();
+  // The account before the pass is written: whether a partner code may still claim it.
+  const { data: before } = await admin.auth.admin.getUserById(row.user_id).catch(() => ({ data: null }));
   await patchMetadata(row.user_id, { plan: "Premium", premium_until: premiumUntil, plan_label: label });
 
   // Stamped as the sale closes — this is what the Revenus tab counts (an
@@ -128,6 +137,7 @@ async function approve(req, res, actor) {
     buyerUserId: row.user_id, codes: row.promo_code ? [row.promo_code] : [],
     source: "dzd", externalId: `dzd:${row.id}`,
     amount: stamp.amount_received_dzd ?? 0, currency: "DZD", plan: row.plan,
+    appMetaBefore: before?.user?.app_metadata || {},
   });
   // "Votre forfait est activé" — the buyer paid by transfer and is waiting;
   // the site updates on its own, but only if they have it open. Never throws.

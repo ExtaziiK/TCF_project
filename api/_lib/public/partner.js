@@ -5,7 +5,8 @@ import { enforceRateLimit } from "../ratelimit.js";
 import { sendMail, mailConfigured, TEAM_ADDRESS } from "../mailer.js";
 import { escapeHtml } from "../emailLayout.js";
 import { normalizeWhatsApp } from "../phone.js";
-import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, commissionGrid, pointsForPlan, pointLevelState, POINT_LEVELS } from "../partners.js";
+import { receivedEmail, salesSummary, activationUrl, inviteEmail, linkBase, attachBuyer, commissionGrid, pointsForPlan, pointLevelState, POINT_LEVELS, isRecentAccount, hasNeverPaid } from "../partners.js";
+export { SIGNUP_WINDOW_DAYS, isRecentAccount, hasNeverPaid } from "../partners.js";
 
 // POST /api/public/partner — the « Devenir partenaire » form (src/pages/
 // Partenaires.jsx): a school or training centre, a French teacher, a content
@@ -253,12 +254,6 @@ async function space(req, res) {
 // Stripe, and would hide the welcome offer for nothing).
 export const REFERRAL_CODE_RE = /^[A-Z0-9_-]{3,30}$/;
 export const VISITOR_RE = /^[a-z0-9-]{8,64}$/;
-export const SIGNUP_WINDOW_DAYS = 7;
-export const isRecentAccount = (createdAt, now = Date.now()) =>
-  !!createdAt && now - Date.parse(createdAt) <= SIGNUP_WINDOW_DAYS * 24 * 3600 * 1000;
-// Never paid: no plan was ever written on the account (a pass, granted or
-// bought, always leaves plan_label or premium_until behind).
-export const hasNeverPaid = (appMeta = {}) => appMeta.plan !== "Premium" && !appMeta.plan_label && !appMeta.premium_until;
 
 async function referral(req, res, b) {
   const code = String(b.code || "").trim().toUpperCase();

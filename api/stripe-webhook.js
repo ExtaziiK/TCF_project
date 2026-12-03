@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import { createClient } from "@supabase/supabase-js";
 import { passPatchForSession, GRANTABLE_PAYMENT_STATUSES } from "./_lib/passes.js";
 import { sendPremiumWelcome } from "./_lib/planEmails.js";
-import { creditPurchase, sessionPromoCodes } from "./_lib/partners.js";
+import { creditPurchase, sessionPromoCodes, reverseSale } from "./_lib/partners.js";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 const supabaseAdmin = createClient(process.env.VITE_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
@@ -83,7 +83,19 @@ async function grantPass(session, userId) {
     source: "stripe", externalId: `stripe:${session.id}`,
     amount: (session.amount_total || 0) / 100, currency: session.currency,
     plan: patch.plan_label || session.metadata?.plan || null,
+    appMetaBefore: existing?.user?.app_metadata || {},
   });
+}
+
+// The partner sale of a refunded or disputed card payment loses its
+// commission (api/_lib/partners.js reverseSale). The endpoint must be
+// subscribed to charge.refunded and charge.dispute.created in Stripe.
+async function reversePartnerSale(paymentIntent, why) {
+  const pi = typeof paymentIntent === "string" ? paymentIntent : paymentIntent?.id;
+  if (!pi) return;
+  const { data } = await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 });
+  const session = data?.[0];
+  if (session) await reverseSale(supabaseAdmin, `stripe:${session.id}`, why);
 }
 
 export default async function handler(req, res) {
@@ -165,6 +177,17 @@ export default async function handler(req, res) {
         const subscription = event.data.object;
         const userId = subscription.metadata?.supabase_user_id;
         if (userId) await setPremiumStatus(userId, { plan: "Basic", plan_label: null, premium_until: null }); // free tier, renamed from "Sans papier" 2026-08
+        break;
+      }
+      // Only a FULL refund reverses the sale (a partial one is a goodwill
+      // gesture: the pass, and the partner's sale, stand).
+      case "charge.refunded": {
+        const charge = event.data.object;
+        if (charge.refunded) await reversePartnerSale(charge.payment_intent, "remboursé");
+        break;
+      }
+      case "charge.dispute.created": {
+        await reversePartnerSale(event.data.object.payment_intent, "contesté");
         break;
       }
       default:

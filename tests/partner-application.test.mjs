@@ -148,3 +148,19 @@ test("published partner earnings match the server's, and the calculator matches 
   // Worked example: 12 Pro → 10 × 1 000 + 2 × 1 200; 9 × 15 + 3 × 20 points.
   assert.deepEqual(simulatePartnerMonth("Pro", 12), { money: 12400, points: 195, level: 1, bonuses: 0, bonus: 0, total: 12400 });
 });
+
+test("anti-fraud: a purchase that brought in no money earns no commission", async () => {
+  const { creditPurchase } = await import("../api/_lib/partners.js");
+  // No database call is even made (admin = null would throw if one were).
+  for (const amount of [0, -5, null, undefined, "0"]) {
+    assert.equal(await creditPurchase(null, { buyerUserId: "u1", externalId: "stripe:x", amount, plan: "Pro" }), null);
+  }
+});
+
+test("anti-fraud: a partner code only claims new or never-paid accounts", async () => {
+  const { claimable } = await import("../api/_lib/partners.js");
+  const old = { created_at: "2020-01-01T00:00:00Z" };
+  assert.ok(claimable({ created_at: new Date().toISOString() }, { plan_label: "Pro" }), "new account");
+  assert.ok(claimable(old, {}), "old account that never paid");
+  assert.ok(!claimable(old, { plan: "Basic", plan_label: "Starter", premium_until: "2025-01-01" }), "an old customer stays ours");
+});
